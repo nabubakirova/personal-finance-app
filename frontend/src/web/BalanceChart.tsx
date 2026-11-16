@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
-import { money, people, sum } from './sample';
-import type { Person, Transaction } from './sample';
+import { money, sum } from './sample';
+import type { Transaction } from './sample';
 
 type Point = { day: number; value: number };
-type Props = { items: Transaction[]; short: string; days: number; through: number; upcoming: number; scope: 'Household' | 'Individual' };
+type Props = { items: Pick<Transaction, 'day' | 'amount'>[]; short: string; days: number; through: number };
 
 function smoothLine(ctx: CanvasRenderingContext2D, points: Point[], x: (day: number) => number, y: (amount: number) => number) {
   const [first, ...rest] = points;
@@ -16,32 +16,26 @@ function smoothLine(ctx: CanvasRenderingContext2D, points: Point[], x: (day: num
   });
 }
 
-export function BalanceChart({ items, short, days, through, upcoming, scope }: Props) {
+export function BalanceChart({ items, short, days, through }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [activeDay, setActiveDay] = useState<number>();
-  const balances = Array.from({ length: through + 1 }, (_, day) => {
-    const toDate = items.filter((item) => item.day <= day);
-    // Starting cash is included in the balance chart, while savings measures this month's activity.
-    const you = 240 + sum(toDate.filter((item) => item.person === 'You'));
-    const partner = scope === 'Household' ? 1560 + sum(toDate.filter((item) => item.person === 'Partner')) : 0;
-    return { day, value: you + partner, You: you, Partner: partner };
-  });
+  const balances = Array.from({ length: through + 1 }, (_, day) => ({
+    day,
+    value: sum(items.filter((item) => item.day <= day)),
+  }));
   const end = balances[through].value;
-  const forecast = end - upcoming;
-  const values = balances.flatMap((point) => [point.value, point.You, point.Partner]);
-  const step = 2000;
-  const low = Math.floor(Math.min(0, forecast, ...values) / step) * step;
-  const high = Math.max(4000, Math.ceil(Math.max(forecast, ...values) / 500) * 500);
-  const ticks = Array.from({ length: Math.floor((high - low) / step) + 1 }, (_, index) => low + index * step);
-  const active = activeDay == null ? undefined : balances[activeDay] ?? {
-    day: activeDay,
-    value: end + (forecast - end) * (activeDay - through) / (days - through),
-  };
-  const paydays = items.filter((item) => item.category === 'Income' && item.status === 'Recurring');
+  const values = balances.map((point) => point.value);
+  const range = Math.max(1, Math.max(...values) - Math.min(...values));
+  const magnitude = 10 ** Math.floor(Math.log10(range / 4));
+  const step = Math.ceil(range / 4 / magnitude) * magnitude;
+  const low = Math.floor(Math.min(...values) / step) * step;
+  const high = Math.max(low + step, Math.ceil(Math.max(...values) / step) * step);
+  const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, index) => low + index * step);
+  const active = activeDay == null ? undefined : balances[activeDay];
 
   function scrub(event: PointerEvent<HTMLCanvasElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
-    setActiveDay(Math.max(0, Math.min(days, Math.round((event.clientX - bounds.left) / bounds.width * days))));
+    setActiveDay(Math.max(0, Math.min(through, Math.round((event.clientX - bounds.left) / bounds.width * days))));
   }
 
   useEffect(() => {
@@ -78,17 +72,6 @@ export function BalanceChart({ items, short, days, through, upcoming, scope }: P
       ctx.fillStyle = fill;
       ctx.fill();
 
-      (Object.keys(people) as Person[]).forEach((person) => {
-        if (!items.some((item) => item.person === person)) return;
-        ctx.beginPath();
-        smoothLine(ctx, balances.map((point) => ({ day: point.day, value: point[person] })), x, y);
-        ctx.strokeStyle = people[person].color;
-        ctx.lineWidth = 1.25;
-        ctx.globalAlpha = .65;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      });
-
       ctx.beginPath();
       smoothLine(ctx, balances, x, y);
       ctx.strokeStyle = '#a9bcff';
@@ -98,23 +81,6 @@ export function BalanceChart({ items, short, days, through, upcoming, scope }: P
       ctx.stroke();
       ctx.shadowBlur = 0;
 
-      if (through < days) {
-        ctx.beginPath();
-        ctx.setLineDash([2, 5]);
-        ctx.strokeStyle = '#8393c1';
-        ctx.lineWidth = 1.5;
-        ctx.moveTo(x(through), y(end));
-        ctx.lineTo(x(days), y(forecast));
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      paydays.forEach((item) => {
-        ctx.beginPath();
-        ctx.fillStyle = people[item.person].color;
-        ctx.arc(x(item.day), y(balances[item.day].value), 4, 0, Math.PI * 2);
-        ctx.fill();
-      });
       if (active) {
         ctx.beginPath();
         ctx.strokeStyle = '#b4c4ea';
@@ -132,15 +98,15 @@ export function BalanceChart({ items, short, days, through, upcoming, scope }: P
     observer.observe(element);
     draw();
     return () => observer.disconnect();
-  }, [active, balances, days, end, forecast, high, items, low, paydays, through, ticks]);
+  }, [active, balances, days, high, low, through, ticks]);
 
   return (
     <>
-      <div className="chart-legend"><span><i className="total-dot" />Balance</span>{(Object.keys(people) as Person[]).filter((person) => items.some((item) => item.person === person)).map((person) => <span key={person}><i style={{ background: people[person].color }} />{person}</span>)}{through < days && <span><i className="forecast-dot" />Forecast</span>}</div>
+
       <div className="chart-wrap">
-        <div className="axis-labels" aria-hidden>{ticks.map((tick) => <span key={tick} style={{ top: `calc(9px + (100% - 18px) * ${(high - tick) / (high - low)})` }}>{tick === 0 ? '$0' : `${tick < 0 ? '−' : ''}$${Math.abs(tick) / 1000}k`}</span>)}</div>
+        <div className="axis-labels" aria-hidden>{ticks.map((tick) => <span key={tick} style={{ top: `calc(9px + (100% - 18px) * ${(high - tick) / (high - low)})` }}>{money(tick).replace(/\.00$/, '')}</span>)}</div>
         <div className="chart-plot">
-          <canvas ref={canvas} tabIndex={0} aria-label={`Running balance through ${short} ${through}: ${money(end)}. Use left and right arrows to explore.`}
+          <canvas ref={canvas} tabIndex={0} aria-label={`Net activity through ${short} ${through}: ${money(end)}. Use left and right arrows to explore.`}
             onFocus={() => setActiveDay(through)}
             onBlur={() => setActiveDay(undefined)}
             onPointerDown={(event) => {
@@ -153,10 +119,10 @@ export function BalanceChart({ items, short, days, through, upcoming, scope }: P
             onKeyDown={(event) => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
-              setActiveDay((day) => Math.max(0, Math.min(days, (day ?? through) + (event.key === 'ArrowRight' ? 1 : -1))));
+              setActiveDay((day) => Math.max(0, Math.min(through, (day ?? through) + (event.key === 'ArrowRight' ? 1 : -1))));
             }}
           />
-          {active && <div className="chart-tooltip" role="status" style={{ left: `clamp(0px, ${active.day / days * 100}%, 100% - 108px)` }}><span>{active.day ? `${short} ${active.day}` : 'Month start'}{active.day > through && ' · Forecast'}</span><strong>{money(active.value)}</strong>{paydays.filter((item) => item.day === active.day).map((item) => <span key={item.id} style={{ color: people[item.person].color }}>{item.person} · Payday</span>)}</div>}
+          {active && <div className="chart-tooltip" role="status" style={{ left: `clamp(0px, ${active.day / days * 100}%, 100% - 108px)` }}><span>{active.day ? `${short} ${active.day}` : 'Month start'}</span><strong>{money(active.value)}</strong></div>}
           <div className="chart-dates"><span>{short} 1</span><span>{short} 8</span><span>{short} 15</span><span>{short} 22</span><span>{short} {days}</span></div>
         </div>
       </div>

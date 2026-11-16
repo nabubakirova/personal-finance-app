@@ -40,9 +40,9 @@ const october: Transaction[] = [
 ];
 
 export const periods = [
-  { name: 'October 2026', short: 'Oct', days: 31, through: 31, upcoming: 0, transactions: october },
-  { name: 'November 2026', short: 'Nov', days: 30, through: 15, upcoming: 420, transactions: november },
-  { name: 'December 2026', short: 'Dec', days: 31, through: 0, upcoming: 0, transactions: [] },
+  { name: 'October 2026', month: '2026-10', short: 'Oct', days: 31, through: 31, upcoming: 0, transactions: october },
+  { name: 'November 2026', month: '2026-11', short: 'Nov', days: 30, through: 15, upcoming: 420, transactions: november },
+  { name: 'December 2026', month: '2026-12', short: 'Dec', days: 31, through: 0, upcoming: 0, transactions: [] },
 ];
 
 export const goals = [
@@ -65,4 +65,4 @@ const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'U
 const whole = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 export const money = (value: number) => dollars.format(value);
 export const roundedMoney = (value: number) => whole.format(value);
-export const sum = (items: Transaction[]) => items.reduce((total, item) => total + item.amount, 0);
+export const sum = (items: Pick<Transaction, 'amount'>[]) => items.reduce((total, item) => total + item.amount, 0);

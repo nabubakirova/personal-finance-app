@@ -383,3 +383,30 @@
 @media (max-width: 360px) {
   .mobile-brand { display: none; }
 }
+
+.fintech.auth-page { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow: auto; padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+.auth-card { width: min(100%, 420px); padding: clamp(20px, 5vw, 32px); display: grid; gap: 14px; }
+.auth-card .brand-web { margin: 0 0 8px; }
+.auth-card .brand-web strong { display: inline; }
+.fintech .auth-card h1 { font-size: clamp(28px, 6vw, 38px); }
+.auth-card > p, .top-popover .account-household { color: var(--muted); }
+.auth-form { margin-top: 6px; }
+.auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-actions button, .account-signout { min-height: 44px; padding: 8px 12px; border: 1px solid #415478; border-radius: 9px; background: #15213a; }
+.top-popover [role='alert'] { color: #ffccce; }
+
+.desktop-expense-account {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transaction-web:has(.desktop-expense-account) {
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 110px) minmax(0, 140px) max-content;
+}
+
+@media (max-width: 767.98px) {
+  .desktop-expense-account { display: none; }
+  .transaction-web:has(.desktop-expense-account) {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+}
