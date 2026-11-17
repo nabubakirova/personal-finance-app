@@ -14,7 +14,7 @@ export async function loadTransactions(
 
   const query = supabase
     .from('transactions')
-    .select('id, kind, amount_cents, occurred_on, accounts!inner(name, owner_profile_id), categories(name), merchants(name)')
+    .select('id, kind, amount_cents, occurred_on, account_id, merchant_id, accounts!inner(name, owner_profile_id), categories(name), merchants(name)')
     .eq('household_id', householdId)
     .gte('occurred_on', firstDay)
     .lte('occurred_on', lastDay)
@@ -45,19 +45,21 @@ export type TransactionRow = {
   id: string;
   amount_cents: number;
   occurred_on: string;
+  account_id: string;
+  merchant_id: string | null;
   accounts: { name: string; owner_profile_id: string };
   categories: { name: string } | null;
   merchants: { name: string } | null;
 };
 
-export async function loadExpenseOptions(householdId: string, ownerId: string, signal: AbortSignal) {
+export async function loadTransactionOptions(householdId: string, ownerId: string, kind: TransactionRow['kind'], signal: AbortSignal) {
   if (!supabase) throw new Error('Supabase is not configured.');
 
   const [accounts, categories, merchants] = await Promise.all([
     supabase.from('accounts').select('id, name').eq('household_id', householdId)
       .eq('owner_profile_id', ownerId).order('name').abortSignal(signal),
     supabase.from('categories').select('id, name').eq('household_id', householdId)
-      .eq('kind', 'expense').order('name').abortSignal(signal),
+      .eq('kind', kind).order('name').abortSignal(signal),
     supabase.from('merchants').select('id, name').eq('household_id', householdId)
       .order('name').abortSignal(signal),
   ]);
@@ -72,7 +74,8 @@ export async function loadExpenseOptions(householdId: string, ownerId: string, s
   };
 }
 
-export async function addExpense(householdId: string, expense: {
+export async function addTransaction(householdId: string, transaction: {
+  kind: TransactionRow['kind'];
   id: string;
   account_id: string;
   category_id: string | null;
@@ -84,7 +87,7 @@ export async function addExpense(householdId: string, expense: {
 
   // Keep the same ID when retrying a save whose response may have been lost.
   const { error } = await supabase.from('transactions').upsert(
-    { ...expense, household_id: householdId, kind: 'expense' },
+    { ...transaction, household_id: householdId },
     { onConflict: 'id', ignoreDuplicates: true },
   );
 
