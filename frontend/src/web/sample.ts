@@ -6,12 +6,12 @@ export type Transaction = {
 };
 
 export const people: Record<Person, { color: string; initials: string }> = {
-  You: { color: '#64e6f5', initials: 'Y' },
-  Partner: { color: '#c5a5ff', initials: 'P' },
+  You: { color: '#7DD3BC', initials: 'Y' },
+  Partner: { color: '#A8B5FF', initials: 'P' },
 };
 export const budgets: { name: Exclude<Category, 'Income'>; limit: number; mark: string; color: string }[] = [
-  { name: 'Bills', limit: 2100, mark: '⌂', color: '#a1b5ff' },
-  { name: 'Groceries', limit: 650, mark: '▦', color: '#71cdaa' },
+  { name: 'Bills', limit: 2100, mark: '⌂', color: '#A8B5FF' },
+  { name: 'Groceries', limit: 650, mark: '▦', color: '#7DD3BC' },
   { name: 'Shopping', limit: 400, mark: '◇', color: '#e2a9cc' },
   { name: 'Dining', limit: 350, mark: '◉', color: '#ecbc80' },
   { name: 'Transport', limit: 280, mark: '↗', color: '#99a7d3' },
