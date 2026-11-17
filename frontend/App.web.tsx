@@ -5,9 +5,9 @@ import type { WorkspaceAccount } from './src/web/AuthGate';
 import { BalanceChart } from './src/web/BalanceChart';
 import { loadTransactions } from './src/web/expenses';
 import type { TransactionRow } from './src/web/expenses';
-import { QuickExpense } from './src/web/QuickExpense';
+import { TransactionForm } from './src/web/TransactionForm';
 import { TransferActivity } from './src/web/TransferActivity';
-import { budgets, goals, investments, money, paymentCards, people, periods, roundedMoney, sum } from './src/web/sample';
+import { budgets, goals, investments, money, paymentCards, people, periods, roundedMoney } from './src/web/sample';
 import type { Person, Transaction } from './src/web/sample';
 import './src/web/dashboard.css';
 
@@ -139,6 +139,46 @@ function DatabaseTransactions({ rows, short }: { rows: TransactionRow[]; short: 
   </ul>;
 }
 
+function FilteredExpenses({ rows, short }: { rows: TransactionRow[]; short: string }) {
+  const [merchantId, setMerchantId] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const withoutMerchant = 'no-merchant';
+
+  // Use record IDs so accounts with the same name can be filtered separately.
+  const accounts = new Map<string, string>();
+  const merchants = new Map<string, string>();
+  for (const row of rows) {
+    accounts.set(row.account_id, row.accounts.name);
+    if (row.merchant_id && row.merchants) merchants.set(row.merchant_id, row.merchants.name);
+    if (!row.merchant_id) merchants.set(withoutMerchant, 'No merchant');
+  }
+
+  const visible = rows.filter((row) =>
+    (!merchantId || (row.merchant_id ?? withoutMerchant) === merchantId)
+    && (!accountId || row.account_id === accountId),
+  );
+  const total = visible.reduce((sum, row) => sum + row.amount_cents, 0);
+  const hasFilters = Boolean(merchantId || accountId);
+
+  return <>
+    <div className="expense-filters" role="group" aria-label="Expense filters">
+      <label>Merchant<select value={merchantId} onChange={(event) => setMerchantId(event.target.value)}>
+        <option value="">All merchants</option>
+        {[...merchants].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
+      <label>Account<select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+        <option value="">All accounts</option>
+        {[...accounts].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
+      {hasFilters && <button type="button" className="text-btn" onClick={() => { setMerchantId(''); setAccountId(''); }}>Clear filters</button>}
+    </div>
+    <p className="expense-filter-total" role="status">{hasFilters ? 'Matching expenses' : 'Total expenses'} <strong className="mono">{money(total / 100)}</strong></p>
+    {hasFilters && !visible.length
+      ? <Empty title="No matching expenses">Try a different merchant or account, or clear the filters.</Empty>
+      : <DatabaseTransactions rows={visible} short={short} />}
+  </>;
+}
+
 function OverviewActivity({ rows, period, person, onSeeExpenses }: {
   rows: TransactionRow[];
   period: typeof periods[number];
@@ -233,15 +273,14 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
   const [unread, setUnread] = useState(true);
   const [savedExpenses, setSavedExpenses] = useState(() => loadDeviceExpenses(expenseKey));
   const [announcement, setAnnouncement] = useState('');
-  const [expenseOpen, setExpenseOpen] = useState(false);
-  const [expenseRevision, setExpenseRevision] = useState(0);
+  const [transactionKind, setTransactionKind] = useState<TransactionRow['kind'] | null>(null);
+  const [transactionRevision, setTransactionRevision] = useState(0);
   const moreDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const period = periods[month];
   const localItems = savedExpenses.filter((item) => item.month === period.name);
   const items = [...localItems, ...period.transactions].filter((item) => scope === 'Household' || item.person === person).sort((a, b) => b.day - a.day);
-  const income = sum(items.filter((item) => item.amount > 0));
   const search = query.trim().toLowerCase();
   const searchPages = navigation.filter(([name]) => name.toLowerCase().includes(search));
   const searchItems = search ? items.filter((item) => `${item.merchant} ${item.category} ${item.person}`.toLowerCase().includes(search)).slice(0, 5) : [];
@@ -285,10 +324,10 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
     main.current?.scrollIntoView({ block: 'start' });
   }
 
-  function expenseSaved() {
-    setExpenseRevision((value) => value + 1);
-    setAnnouncement('Expense saved.');
-    navigate('Expenses');
+  function transactionSaved(kind: TransactionRow['kind']) {
+    setTransactionRevision((value) => value + 1);
+    setAnnouncement(kind === 'income' ? 'Income saved.' : 'Expense saved.');
+    navigate(kind === 'income' ? 'Income' : 'Expenses');
   }
 
   return (
@@ -338,7 +377,7 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
           {loading ? <div className="skeleton-layout" aria-busy="true" aria-label="Loading dashboard"><div /><div /><div /></div> : (
             <>
               {screen === 'Overview' && (account.householdId ? <MonthlyTransactions
-                key={period.month + scope + expenseRevision}
+                key={period.month + scope + transactionRevision}
                 householdId={account.householdId}
                 ownerId={scope === 'Individual' ? account.userId : null}
                 month={period.month}
@@ -350,15 +389,15 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
                 <Panel title="Sample payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}><Cards scope={scope} person={person} /></Panel>
               </div>}
               {screen === 'Expenses' && <>
-                <Panel title="Expense activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setExpenseOpen(true)}>Add expense</button>}>
+                <Panel title="Expense activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setTransactionKind('expense')}>Add expense</button>}>
                   {account.householdId ? <MonthlyTransactions
-                    key={period.month + scope + expenseRevision}
+                    key={period.month + scope + transactionRevision}
                     householdId={account.householdId}
                     ownerId={scope === 'Individual' ? account.userId : null}
                     month={period.month}
                     days={period.days}
                     kind="expense"
-                  >{(rows) => <DatabaseTransactions rows={rows} short={period.short} />}</MonthlyTransactions> : <Empty title="No household">Join a household to see its expenses.</Empty>}
+                  >{(rows) => <FilteredExpenses rows={rows} short={period.short} />}</MonthlyTransactions> : <Empty title="No household">Join a household to see its expenses.</Empty>}
                 </Panel>
                 {localItems.some((item) => scope === 'Household' || item.person === person) && (
                   <Panel title="Expenses saved on this device">
@@ -366,7 +405,19 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
                   </Panel>
                 )}
               </>}
-              {screen === 'Income' && <Panel title="Income activity" action={<strong className="mono">{money(income)}</strong>}><Transactions items={items.filter((item) => item.amount > 0)} short={period.short} /></Panel>}
+              {screen === 'Income' && <Panel title="Income activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setTransactionKind('income')}>Add income</button>}>
+                {account.householdId ? <MonthlyTransactions
+                  key={period.month + scope + transactionRevision}
+                  householdId={account.householdId}
+                  ownerId={scope === 'Individual' ? account.userId : null}
+                  month={period.month}
+                  days={period.days}
+                  kind="income"
+                >{(rows) => <>
+                  <p>Total income <strong className="mono">{money(rows.reduce((total, row) => total + row.amount_cents, 0) / 100)}</strong></p>
+                  <DatabaseTransactions rows={rows} short={period.short} />
+                </>}</MonthlyTransactions> : <Empty title="No household">Join a household to see its income.</Empty>}
+              </Panel>}
               {screen === 'Cards' && <Panel title="Payment cards"><Cards scope={scope} person={person} /></Panel>}
               {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
                 key={account.householdId + period.month}
@@ -388,16 +439,17 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
         {mobileTabs.map(([name, icon]) => <button key={name} type="button" aria-current={screen === name ? 'page' : undefined} onClick={() => navigate(name)}><span aria-hidden>{icon}</span>{name}</button>)}
         <button type="button" aria-current={screen === 'Income' || screen === 'Investments' ? 'page' : undefined} aria-haspopup="dialog" onClick={() => moreDialog.current?.showModal()}><span aria-hidden>···</span>More</button>
       </nav>
-      {account.householdId && <button className="expense-fab" type="button" aria-label="Add expense" aria-haspopup="dialog" onClick={() => setExpenseOpen(true)}>+</button>}
+      {account.householdId && <button className="expense-fab" type="button" aria-label={screen === 'Income' ? 'Add income' : 'Add expense'} aria-haspopup="dialog" onClick={() => setTransactionKind(screen === 'Income' ? 'income' : 'expense')}>+</button>}
       <span className={announcement ? 'expense-confirmation' : 'sr-status'} role="status">{announcement}</span>
-      {expenseOpen && account.householdId && <QuickExpense
+      {transactionKind && account.householdId && <TransactionForm
+        kind={transactionKind}
         householdId={account.householdId}
         ownerId={account.userId}
         firstDay={period.month + '-01'}
         lastDay={period.month + '-' + period.days}
         defaultDay={period.month + '-' + String(period.through || 1).padStart(2, '0')}
-        onSaved={expenseSaved}
-        onClose={() => setExpenseOpen(false)}
+        onSaved={() => transactionSaved(transactionKind)}
+        onClose={() => setTransactionKind(null)}
       />}
       <dialog ref={moreDialog} className="glass mobile-dialog more-dialog" aria-labelledby="more-title">
         <div className="dialog-heading"><h2 id="more-title">More</h2><button type="button" aria-label="Close more" onClick={() => moreDialog.current?.close()}>×</button></div>
