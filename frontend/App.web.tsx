@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { AuthGate } from './src/web/AuthGate';
+import type { WorkspaceAccount } from './src/web/AuthGate';
 import { BalanceChart } from './src/web/BalanceChart';
+import { loadTransactions } from './src/web/expenses';
+import type { TransactionRow } from './src/web/expenses';
 import { QuickExpense } from './src/web/QuickExpense';
+import { TransferActivity } from './src/web/TransferActivity';
 import { budgets, goals, investments, money, paymentCards, people, periods, roundedMoney, sum } from './src/web/sample';
 import type { Person, Transaction } from './src/web/sample';
 import './src/web/dashboard.css';
@@ -12,10 +17,9 @@ const navigation = [
 type Screen = typeof navigation[number][0];
 type Scope = 'Household' | 'Individual';
 type SavedExpense = Transaction & { month: string };
-const expenseKey = 'our-finance-expenses-v1';
 const mobileTabs = navigation.filter(([name]) => name !== 'Income' && name !== 'Investments');
 
-function loadExpenses(): SavedExpense[] {
+function loadDeviceExpenses(expenseKey: string): SavedExpense[] {
   try {
     const entries: unknown = JSON.parse(window.localStorage.getItem(expenseKey) ?? '[]');
     if (Array.isArray(entries)) return entries.filter((item) => item && typeof item.id === 'string' &&
@@ -27,7 +31,6 @@ function loadExpenses(): SavedExpense[] {
   }
   return [];
 }
-type Spending = { name: string; mark: string; color: string; limit: number; amount: number };
 
 function visualVars(color: string, progress = 0): CSSProperties {
   return { '--tint': color, '--progress': `${Math.min(progress, 100)}%` } as CSSProperties;
@@ -73,7 +76,7 @@ function CountUp({ value }: { value: number }) {
   return <span aria-label={money(value)}><span aria-hidden>{money(display)}</span></span>;
 }
 
-function Sparkline({ items, through }: { items: Transaction[]; through: number }) {
+function Sparkline({ items, through }: { items: Pick<Transaction, 'day' | 'amount'>[]; through: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const context = canvas.current?.getContext('2d');
@@ -100,49 +103,6 @@ function Sparkline({ items, through }: { items: Transaction[]; through: number }
   return <div className="hero-sparkline"><canvas ref={canvas} width={240} height={96} role="img" aria-label="Running balance trend over the last seven days" /><span>Last 7 days</span></div>;
 }
 
-function Hero({ income, expenses, spending, items, through }: { income: number; expenses: number; spending: Spending[]; items: Transaction[]; through: number }) {
-  const [highlight, setHighlight] = useState<string>();
-  return (
-    <section className="glass hero-web">
-      <div className="hero-copy">
-        <h2>Left over this month</h2>
-        <div className="hero-number"><CountUp value={income - expenses} /></div>
-        <dl className="hero-metrics">
-          <div><dt><span aria-hidden>↙</span> Income</dt><dd>{money(income)}</dd></div>
-          <div><dt><span aria-hidden>↗</span> Expenses</dt><dd>{money(expenses)}</dd></div>
-        </dl>
-      </div>
-      <div className="orbit-web">
-        <div className="orbit-gauges" key={spending.map(({ amount }) => amount).join('-')} role="group" aria-label="Budget orbit">
-          {spending.map((item, index) => <div className="orbit-layer" data-dimmed={highlight != null && highlight !== item.name} key={item.name} style={{ inset: `${index * 7}%` }} onPointerEnter={() => setHighlight(item.name)} onPointerLeave={() => setHighlight(undefined)} title={`${item.name}: ${Math.round(item.amount / item.limit * 100)}% of budget used`}><Gauge value={item.amount / item.limit * 100} color={item.color} label={`${item.name}: ${Math.round(item.amount / item.limit * 100)}% of budget used`} /></div>)}
-          <span className="orbit-center" aria-hidden>◇</span>
-        </div>
-        <div className="orbit-legend" aria-label="Budget orbit categories">
-          {spending.map((item) => <span key={item.name} tabIndex={0} className="orbit-key" style={visualVars(item.color)} onFocus={() => setHighlight(item.name)} onBlur={() => setHighlight(undefined)} onPointerEnter={() => setHighlight(item.name)} onPointerLeave={() => setHighlight(undefined)}><i aria-hidden />{item.name}<span className="hover-label">{Math.round(item.amount / item.limit * 100)}% of budget used</span></span>)}
-        </div>
-      </div>
-      <Sparkline items={items} through={through} />
-    </section>
-  );
-}
-
-function SpendingPanel({ spending, expenses, overview = false }: { spending: Spending[]; expenses: number; overview?: boolean }) {
-  return <Panel title="Spending by category"><div className="spending-web">
-    {spending.map((item) => {
-      const percent = expenses > 0 ? Math.round(item.amount / expenses * 100) : 0;
-      return <div key={item.name} className="spend-item" tabIndex={overview ? 0 : undefined} aria-label={overview ? `${item.name}, ${Math.round(item.amount / item.limit * 100)}% of budget used, ${percent}% of spending` : undefined}>
-        <span className="spend-icon" style={visualVars(item.color)} aria-hidden>{item.mark}</span>
-        <div className="spend-detail">
-          <div className="spend-top"><strong>{item.name}</strong><span className="spend-percent">{overview ? `${Math.round(item.amount / item.limit * 100)}% used` : `${percent}%`}</span></div>
-          <Progress value={item.amount / item.limit * 100} color={item.color} />
-        </div>
-        <div className="spend-value"><strong>{money(item.amount)}</strong><span>of {roundedMoney(item.limit)}</span></div>
-        {overview && <span className="hover-label" aria-hidden>{percent}% of spending</span>}
-      </div>;
-    })}
-  </div></Panel>;
-}
-
 function Transactions({ items, short, overview = false }: { items: Transaction[]; short: string; overview?: boolean }) {
   if (!items.length) return <Empty title="No transactions">There’s no activity to show for this view.</Empty>;
   return (
@@ -158,16 +118,127 @@ function Transactions({ items, short, overview = false }: { items: Transaction[]
   );
 }
 
-function Savings({ scope }: { scope: Scope }) {
-  return <div className="savings-list">{goals.filter((goal) => scope === 'Household' || goal.person === 'You').map((goal) => {
+function MonthlyTransactions({ householdId, ownerId, month, days, kind, children }: {
+  householdId: string;
+  ownerId: string | null;
+  month: string;
+  days: number;
+  kind?: TransactionRow['kind'];
+  children: (rows: TransactionRow[]) => ReactNode;
+}) {
+  const [rows, setRows] = useState<TransactionRow[]>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const request = new AbortController();
+    loadTransactions(householdId, month + '-01', month + '-' + days, ownerId, request.signal, kind)
+      .then((data) => { if (!request.signal.aborted) setRows(data); })
+      .catch(() => { if (!request.signal.aborted) setFailed(true); });
+    return () => request.abort();
+  }, [householdId, ownerId, month, days, kind, attempt]);
+
+  if (failed) return <div className="empty">
+    <p role="alert">Could not load transactions.</p>
+    <button className="text-btn" type="button" onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}>Try again</button>
+  </div>;
+  if (!rows) return <p role="status">Loading transactions…</p>;
+  return children(rows);
+}
+
+function DatabaseTransactions({ rows, short }: { rows: TransactionRow[]; short: string }) {
+  if (!rows.length) return <Empty title="No transactions">There are no transactions for this month and view.</Empty>;
+
+  return <ul className="transactions-web">
+    {rows.map((row) => (
+      <li key={row.id} className="transaction-web">
+        <span className="merchant-mark" aria-hidden>{row.kind === 'income' ? '↙' : '↗'}</span>
+        <div className="merchant">
+          <strong>{row.merchants?.name ?? row.accounts.name}</strong>
+          <span className="transaction-date">{short} {Number(row.occurred_on.slice(8))}</span>
+          <span className="mobile-transaction-meta">{short} {Number(row.occurred_on.slice(8))} · {row.accounts.name}</span>
+        </div>
+        <div className="chips"><span className="chip">{row.categories?.name ?? 'Uncategorized'}</span></div>
+        <span className="desktop-expense-account">{row.accounts.name}</span>
+        <strong className="transaction-amount">{money((row.kind === 'income' ? 1 : -1) * row.amount_cents / 100)}</strong>
+      </li>
+    ))}
+  </ul>;
+}
+
+function OverviewActivity({ rows, period, person, onSeeExpenses }: {
+  rows: TransactionRow[];
+  period: typeof periods[number];
+  person: Person;
+  onSeeExpenses: () => void;
+}) {
+  const income = rows.reduce((total, row) => total + (row.kind === 'income' ? row.amount_cents : 0), 0) / 100;
+  const expenses = rows.reduce((total, row) => total + (row.kind === 'expense' ? row.amount_cents : 0), 0) / 100;
+  const categoryTotals = new Map<string, number>();
+  for (const row of rows) {
+    if (row.kind === 'expense') {
+      const category = row.categories?.name ?? 'Uncategorized';
+      categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + row.amount_cents);
+    }
+  }
+  const spending = Array.from(categoryTotals, ([name, cents]) => ({ name, amount: cents / 100 }))
+    .sort((a, b) => b.amount - a.amount);
+  const items = rows.map((row) => ({
+    day: Number(row.occurred_on.slice(8)),
+    amount: (row.kind === 'income' ? 1 : -1) * row.amount_cents / 100,
+  }));
+  const through = Math.max(period.through, ...items.map((item) => item.day));
+
+  return <>
+    <section className="glass hero-web">
+      <div className="hero-copy">
+        <h2>Net activity this month</h2>
+        <div className="hero-number"><CountUp value={income - expenses} /></div>
+        <dl className="hero-metrics">
+          <div><dt>Income</dt><dd>{money(income)}</dd></div>
+          <div><dt>Expenses</dt><dd>{money(expenses)}</dd></div>
+        </dl>
+      </div>
+      <div className="orbit-web">
+      <div className="orbit-gauges" role="group" aria-label="Share of spending by category">
+        {spending.slice(0, 5).map((item, index) => (
+          <div className="orbit-layer" key={item.name} style={{ inset: `${index * 7}%` }}>
+            <Gauge value={item.amount / expenses * 100} color={budgets[index].color} label={`${item.name}, ${Math.round(item.amount / expenses * 100)}% of spending`} />
+          </div>
+        ))}
+        <span className="orbit-center" aria-hidden>◇</span>
+      </div>
+      {spending.length > 0 && <div className="orbit-legend">{spending.slice(0, 5).map((item, index) => (
+        <span key={item.name} className="orbit-key" style={visualVars(budgets[index].color)}><i aria-hidden />{item.name}</span>
+      ))}</div>}
+    </div>
+    <Sparkline items={items} through={through} />
+    </section>
+    {rows.length > 0 && <div className="dashboard-grid">
+      <Panel title="Cumulative net activity"><BalanceChart items={items} short={period.short} days={period.days} through={through} /></Panel>
+      <Panel title="Spending by category">
+        {spending.length ? <div className="spending-web">{spending.map((item) => <div key={item.name}>
+          <div className="spend-top"><strong>{item.name}</strong><span>{money(item.amount)}</span></div>
+          <Progress value={item.amount / expenses * 100} color={people[person].color} />
+        </div>)}</div> : <Empty title="No expenses">There are no expenses in this view.</Empty>}
+      </Panel>
+    </div>}
+    <Panel title="Recent transactions" className="overview-transactions" action={<button type="button" className="text-btn" onClick={onSeeExpenses}>See expenses →</button>}>
+      <DatabaseTransactions rows={rows.slice(0, 5)} short={period.short} />
+    </Panel>
+  </>;
+}
+
+function Savings({ scope, person }: { scope: Scope; person: Person }) {
+  return <div className="savings-list">{goals.filter((goal) => scope === 'Household' || goal.person === person).map((goal) => {
     const color = people[goal.person].color;
     const percent = Math.round(goal.saved / goal.target * 100);
     return <div className="saving" key={goal.name}><div className="saving-ring"><Gauge value={percent} color={color} label={`${percent}% saved`} /><span>{percent}%</span></div><div><strong>{goal.name}</strong><p>{money(goal.saved)} <span>of {roundedMoney(goal.target)}</span></p></div><Avatar person={goal.person} /></div>;
   })}</div>;
 }
 
-function Cards({ scope }: { scope: Scope }) {
-  const visible = paymentCards.filter((card) => scope === 'Household' || card.person === 'You');
+function Cards({ scope, person }: { scope: Scope; person: Person }) {
+  const visible = paymentCards.filter((card) => scope === 'Household' || card.person === person);
   return <div className="card-web-list multi">{visible.map((card) => <div key={card.last} className="card-item">
     <div className="card-visual" style={visualVars(people[card.person].color)}>
       <div><strong>{card.name}</strong><Avatar person={card.person} /></div>
@@ -179,45 +250,41 @@ function Cards({ scope }: { scope: Scope }) {
   </div>)}</div>;
 }
 
-export default function WebDashboard() {
+export default function App() {
+  return <AuthGate>{(account) => <WebDashboard account={account} />}</AuthGate>;
+}
+
+function WebDashboard({ account }: { account: WorkspaceAccount }) {
+  // The sample transactions still use the two fixture names.
+  const person: Person = account.displayName === 'Partner' ? 'Partner' : 'You';
+  const expenseKey = `our-finance-expenses-v2:${account.userId}`;
   const [screen, setScreen] = useState<Screen>('Overview');
-  const [scope, setScope] = useState<Scope>('Household');
+  const [scope, setScope] = useState<Scope>(account.household ? 'Household' : 'Individual');
   const [month, setMonth] = useState(1);
   const [collapsed, setCollapsed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [popover, setPopover] = useState<'notifications' | 'profile'>();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [unread, setUnread] = useState(true);
-  const [savedExpenses, setSavedExpenses] = useState(loadExpenses);
+  const [savedExpenses, setSavedExpenses] = useState(() => loadDeviceExpenses(expenseKey));
   const [announcement, setAnnouncement] = useState('');
-  const expenseDialog = useRef<HTMLDialogElement>(null);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [expenseRevision, setExpenseRevision] = useState(0);
   const moreDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const period = periods[month];
   const localItems = savedExpenses.filter((item) => item.month === period.name);
-  const items = [...localItems, ...period.transactions].filter((item) => scope === 'Household' || item.person === 'You').sort((a, b) => b.day - a.day);
-  const through = Math.max(period.through, ...localItems.map((item) => item.day));
+  const items = [...localItems, ...period.transactions].filter((item) => scope === 'Household' || item.person === person).sort((a, b) => b.day - a.day);
   const income = sum(items.filter((item) => item.amount > 0));
-  const expenses = -sum(items.filter((item) => item.amount < 0));
-  const spending = budgets.map((budget) => ({
-    ...budget,
-    limit: scope === 'Household' ? budget.limit : budget.limit * .65,
-    amount: -sum(items.filter((item) => item.category === budget.name)),
-  })).sort((a, b) => b.amount - a.amount);
-  const orbitSpending = budgets.map((budget) => spending.find((item) => item.name === budget.name)!);
-  const upcoming = period.upcoming * (scope === 'Household' ? 1 : .65);
-  const lead = spending[0];
-  const projectedSavings = income - expenses - upcoming;
   const search = query.trim().toLowerCase();
   const searchPages = navigation.filter(([name]) => name.toLowerCase().includes(search));
   const searchItems = search ? items.filter((item) => `${item.merchant} ${item.category} ${item.person}`.toLowerCase().includes(search)).slice(0, 5) : [];
 
   useEffect(() => {
-    if (!__DEV__ && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('Offline setup failed', error));
-    }
     const timer = window.setTimeout(() => setLoading(false), 320);
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -242,11 +309,11 @@ export default function WebDashboard() {
 
   useEffect(() => {
     function refresh(event: StorageEvent) {
-      if (event.key === expenseKey || event.key === null) setSavedExpenses(loadExpenses());
+      if (event.key === expenseKey || event.key === null) setSavedExpenses(loadDeviceExpenses(expenseKey));
     }
     window.addEventListener('storage', refresh);
     return () => window.removeEventListener('storage', refresh);
-  }, []);
+  }, [expenseKey]);
 
   function navigate(next: Screen) {
     setScreen(next);
@@ -256,21 +323,10 @@ export default function WebDashboard() {
     main.current?.scrollIntoView({ block: 'start' });
   }
 
-  function saveExpense(expense: Pick<Transaction, 'merchant' | 'category' | 'amount' | 'person'>) {
-    const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), (number) => number.toString(16)).join('-');
-    const entry: SavedExpense = {
-      ...expense, id, mark: expense.merchant[0].toUpperCase(),
-      day: through || 1, month: period.name,
-    };
-    const updated = [entry, ...loadExpenses()];
-    try {
-      window.localStorage.setItem(expenseKey, JSON.stringify(updated));
-    } catch {
-      return false;
-    }
-    setSavedExpenses(updated);
-    setAnnouncement(`${expense.merchant} expense saved.`);
-    return true;
+  function expenseSaved() {
+    setExpenseRevision((value) => value + 1);
+    setAnnouncement('Expense saved.');
+    navigate('Expenses');
   }
 
   return (
@@ -292,38 +348,71 @@ export default function WebDashboard() {
               <button type="button" aria-label="Next month" disabled={month === periods.length - 1} onClick={() => setMonth(month + 1)}>›</button>
             </div>
             <button className="top-icon" type="button" aria-label="Notifications" aria-expanded={popover === 'notifications'} onClick={() => { setPopover(popover === 'notifications' ? undefined : 'notifications'); setUnread(false); }}><span className="bell" aria-hidden />{unread && <i />}</button>
-            <button className="profile-button" type="button" aria-label="Profile" aria-expanded={popover === 'profile'} onClick={() => setPopover(popover === 'profile' ? undefined : 'profile')}><Avatar person="You" /></button>
+            <button className="profile-button" type="button" aria-label="Profile" aria-expanded={popover === 'profile'} onClick={() => setPopover(popover === 'profile' ? undefined : 'profile')}><Avatar person={person} /></button>
           </div>
           {popover && <section className="top-popover glass" aria-label={popover === 'profile' ? 'Profile' : 'Notifications'}>
-            {popover === 'profile' ? <><h2>Household members</h2><Avatar person="You" label /><Avatar person="Partner" label /></> : <><h2>Notifications</h2><p><strong>Chase Sapphire payment</strong><br />Your sample payment is due Nov 22.</p></>}
+            {popover === 'profile' ? <>
+              <h2>{account.displayName}</h2>
+              <p className="account-household">{account.household ?? 'No household yet'}</p>
+              {signOutError && <p role="alert">{signOutError}</p>}
+              <button className="account-signout" type="button" disabled={signingOut} onClick={async () => {
+                setSigningOut(true);
+                setSignOutError(await account.signOut());
+                setSigningOut(false);
+              }}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
+            </> : <><h2>Notifications</h2><p><strong>Chase Sapphire payment</strong><br />Your sample payment is due Nov 22.</p></>}
           </section>}
         </header>
 
         <main ref={main} className={`dashboard-main ${screen === 'Overview' ? 'overview-view' : ''}`}>
-          <div className="page-head"><div><p className="eyebrow">{screen === 'Overview' ? `${scope === 'Household' ? 'The Smith household' : 'Your view'} · Updated 2 min ago` : 'Sample workspace'}</p><h1>{screen}</h1>
-            {screen === 'Overview' && items.length > 0 && through < period.days && <p className="overview-subtitle">You're {through} days in and on track to save {roundedMoney(projectedSavings)}.</p>}</div>
-            <div className="scope" aria-label="Finance view">{(['Household', 'Individual'] as const).map((name) => <button type="button" key={name} aria-pressed={scope === name} onClick={() => setScope(name)}>{name}</button>)}</div>
+          <div className="page-head"><div><p className="eyebrow">{screen === 'Overview' ? `${scope === 'Household' ? account.household : 'Your view'}` : 'Sample workspace'}</p><h1>{screen}</h1>
+          </div>
+            {account.household && <div className="scope" aria-label="Finance view">{(['Household', 'Individual'] as const).map((name) => <button type="button" key={name} aria-pressed={scope === name} onClick={() => setScope(name)}>{name}</button>)}</div>}
           </div>
           {loading ? <div className="skeleton-layout" aria-busy="true" aria-label="Loading dashboard"><div /><div /><div /></div> : (
             <>
-              {screen === 'Overview' && (items.length ? <>
-                <Hero income={income} expenses={expenses} spending={orbitSpending} items={items} through={through} />
-                <div className="dashboard-grid">
-                  <Panel title="Running balance"><BalanceChart key={month} items={items} short={period.short} days={period.days} through={through} upcoming={upcoming} scope={scope} /></Panel>
-                  <SpendingPanel spending={spending} expenses={expenses} overview />
-                </div>
-                <div className="insight glass"><span className="insight-mark" aria-hidden>✦</span><div><h2>Insight</h2><p>{lead.name} are <strong>{Math.round(lead.amount / expenses * 100)}%</strong> of your spending. {through < period.days ? <>You’re on track to save <strong>{roundedMoney(projectedSavings)}</strong> after upcoming bills.</> : <>You finished the month with <strong>{roundedMoney(income - expenses)}</strong> left over.</>}</p></div></div>
-                <Panel title="Recent transactions" className="overview-transactions" action={<button type="button" className="text-btn" onClick={() => navigate('Expenses')}>See expenses →</button>}><Transactions items={items.slice(0, 5)} short={period.short} overview /></Panel>
-              </> : <Panel title="Monthly activity"><Empty title="No activity for this month">Try switching to an earlier month.</Empty></Panel>)}
+              {screen === 'Overview' && (account.householdId ? <MonthlyTransactions
+                key={period.month + scope + expenseRevision}
+                householdId={account.householdId}
+                ownerId={scope === 'Individual' ? account.userId : null}
+                month={period.month}
+                days={period.days}
+              >{(rows) => <OverviewActivity rows={rows} period={period} person={person} onSeeExpenses={() => navigate('Expenses')} />}
+              </MonthlyTransactions> : <Panel title="Monthly activity"><Empty title="No household">Join a household to see its transactions.</Empty></Panel>)}
               {screen === 'Overview' && <div className="dashboard-grid equal">
-                <Panel title="Savings goals" action={<button type="button" className="text-btn" onClick={() => navigate('Goals')}>View goals →</button>}><Savings scope={scope} /></Panel>
-                <Panel title="Payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}><Cards scope={scope} /></Panel>
+                <Panel title="Sample savings goals" action={<button type="button" className="text-btn" onClick={() => navigate('Goals')}>View goals →</button>}><Savings scope={scope} person={person} /></Panel>
+                <Panel title="Sample payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}><Cards scope={scope} person={person} /></Panel>
               </div>}
-              {screen === 'Expenses' && <div className="dashboard-grid"><Panel title="Expense activity"><Transactions items={items.filter((item) => item.amount < 0)} short={period.short} /></Panel>{expenses > 0 && <SpendingPanel spending={spending} expenses={expenses} />}</div>}
+              {screen === 'Expenses' && <>
+                <Panel title="Expense activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setExpenseOpen(true)}>Add expense</button>}>
+                  {account.householdId ? <MonthlyTransactions
+                    key={period.month + scope + expenseRevision}
+                    householdId={account.householdId}
+                    ownerId={scope === 'Individual' ? account.userId : null}
+                    month={period.month}
+                    days={period.days}
+                    kind="expense"
+                  >{(rows) => <DatabaseTransactions rows={rows} short={period.short} />}</MonthlyTransactions> : <Empty title="No household">Join a household to see its expenses.</Empty>}
+                </Panel>
+                {localItems.some((item) => scope === 'Household' || item.person === person) && (
+                  <Panel title="Expenses saved on this device">
+                    <Transactions items={localItems.filter((item) => scope === 'Household' || item.person === person)} short={period.short} />
+                  </Panel>
+                )}
+              </>}
               {screen === 'Income' && <Panel title="Income activity" action={<strong className="mono">{money(income)}</strong>}><Transactions items={items.filter((item) => item.amount > 0)} short={period.short} /></Panel>}
-              {screen === 'Cards' && <Panel title="Payment cards"><Cards scope={scope} /></Panel>}
-              {screen === 'Goals' && <Panel title="Savings goals"><Savings scope={scope} /></Panel>}
-              {screen === 'Investments' && <Panel title="Holdings"><ul className="investment-list">{investments.filter((item) => scope === 'Household' || item.person === 'You').map((item) => <li key={item.ticker}><div><strong>{item.ticker}</strong><span>{item.name}</span></div><Avatar person={item.person} label /><strong className="mono">{money(item.value)}</strong></li>)}</ul></Panel>}
+              {screen === 'Cards' && <Panel title="Payment cards"><Cards scope={scope} person={person} /></Panel>}
+              {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
+                key={account.householdId + period.month}
+                householdId={account.householdId}
+                userId={account.userId}
+                individual={scope === 'Individual'}
+                firstDay={period.month + '-01'}
+                lastDay={period.month + '-' + period.days}
+                defaultDay={period.month + '-' + String(period.through || 1).padStart(2, '0')}
+              />}
+              {screen === 'Goals' && <Panel title="Savings goals"><Savings scope={scope} person={person} /></Panel>}
+              {screen === 'Investments' && <Panel title="Holdings"><ul className="investment-list">{investments.filter((item) => scope === 'Household' || item.person === person).map((item) => <li key={item.ticker}><div><strong>{item.ticker}</strong><span>{item.name}</span></div><Avatar person={item.person} label /><strong className="mono">{money(item.value)}</strong></li>)}</ul></Panel>}
             </>
           )}
         </main>
@@ -333,9 +422,17 @@ export default function WebDashboard() {
         {mobileTabs.map(([name, icon]) => <button key={name} type="button" aria-current={screen === name ? 'page' : undefined} onClick={() => navigate(name)}><span aria-hidden>{icon}</span>{name}</button>)}
         <button type="button" aria-current={screen === 'Income' || screen === 'Investments' ? 'page' : undefined} aria-haspopup="dialog" onClick={() => moreDialog.current?.showModal()}><span aria-hidden>···</span>More</button>
       </nav>
-      <button className="expense-fab" type="button" aria-label="Add expense" aria-haspopup="dialog" onClick={() => { setAnnouncement(''); expenseDialog.current?.showModal(); }}>+</button>
+      {account.householdId && <button className="expense-fab" type="button" aria-label="Add expense" aria-haspopup="dialog" onClick={() => setExpenseOpen(true)}>+</button>}
       <span className={announcement ? 'expense-confirmation' : 'sr-status'} role="status">{announcement}</span>
-      <QuickExpense dialog={expenseDialog} date={`${period.short} ${through || 1}, 2026`} individual={scope === 'Individual'} onSave={saveExpense} />
+      {expenseOpen && account.householdId && <QuickExpense
+        householdId={account.householdId}
+        ownerId={account.userId}
+        firstDay={period.month + '-01'}
+        lastDay={period.month + '-' + period.days}
+        defaultDay={period.month + '-' + String(period.through || 1).padStart(2, '0')}
+        onSaved={expenseSaved}
+        onClose={() => setExpenseOpen(false)}
+      />}
       <dialog ref={moreDialog} className="glass mobile-dialog more-dialog" aria-labelledby="more-title">
         <div className="dialog-heading"><h2 id="more-title">More</h2><button type="button" aria-label="Close more" onClick={() => moreDialog.current?.close()}>×</button></div>
         <button type="button" onClick={() => navigate('Income')}>Income</button>
