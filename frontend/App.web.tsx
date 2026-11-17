@@ -76,33 +76,6 @@ function CountUp({ value }: { value: number }) {
   return <span aria-label={money(value)}><span aria-hidden>{money(display)}</span></span>;
 }
 
-function Sparkline({ items, through }: { items: Pick<Transaction, 'day' | 'amount'>[]; through: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const context = canvas.current?.getContext('2d');
-    if (!context) return;
-    const values = Array.from({ length: 8 }, (_, index) => sum(items.filter((item) => item.day <= through - 7 + index)));
-    const low = Math.min(...values);
-    const range = Math.max(1, Math.max(...values) - low);
-    context.clearRect(0, 0, 240, 96);
-    context.beginPath();
-    values.forEach((value, index) => context.lineTo(5 + index * 230 / 7, 82 - (value - low) / range * 68));
-    context.strokeStyle = '#a7baff';
-    context.lineWidth = 3;
-    context.lineJoin = 'round';
-    context.stroke();
-    context.lineTo(235, 95);
-    context.lineTo(5, 95);
-    context.closePath();
-    const fill = context.createLinearGradient(0, 0, 0, 96);
-    fill.addColorStop(0, '#819aff55');
-    fill.addColorStop(1, '#819aff00');
-    context.fillStyle = fill;
-    context.fill();
-  }, [items, through]);
-  return <div className="hero-sparkline"><canvas ref={canvas} width={240} height={96} role="img" aria-label="Running balance trend over the last seven days" /><span>Last 7 days</span></div>;
-}
-
 function Transactions({ items, short, overview = false }: { items: Transaction[]; short: string; overview?: boolean }) {
   if (!items.length) return <Empty title="No transactions">There’s no activity to show for this view.</Empty>;
   return (
@@ -194,28 +167,17 @@ function OverviewActivity({ rows, period, person, onSeeExpenses }: {
       <div className="hero-copy">
         <h2>Net activity this month</h2>
         <div className="hero-number"><CountUp value={income - expenses} /></div>
-        <dl className="hero-metrics">
-          <div><dt>Income</dt><dd>{money(income)}</dd></div>
-          <div><dt>Expenses</dt><dd>{money(expenses)}</dd></div>
-        </dl>
       </div>
-      <div className="orbit-web">
-      <div className="orbit-gauges" role="group" aria-label="Share of spending by category">
-        {spending.slice(0, 5).map((item, index) => (
-          <div className="orbit-layer" key={item.name} style={{ inset: `${index * 7}%` }}>
-            <Gauge value={item.amount / expenses * 100} color={budgets[index].color} label={`${item.name}, ${Math.round(item.amount / expenses * 100)}% of spending`} />
-          </div>
-        ))}
-        <span className="orbit-center" aria-hidden>◇</span>
-      </div>
-      {spending.length > 0 && <div className="orbit-legend">{spending.slice(0, 5).map((item, index) => (
-        <span key={item.name} className="orbit-key" style={visualVars(budgets[index].color)}><i aria-hidden />{item.name}</span>
-      ))}</div>}
-    </div>
-    <Sparkline items={items} through={through} />
+      <dl className="hero-metrics">
+        <div><dt>Income</dt><dd>{money(income)}</dd></div>
+        <div><dt>Expenses</dt><dd>{money(expenses)}</dd></div>
+      </dl>
     </section>
     {rows.length > 0 && <div className="dashboard-grid">
-      <Panel title="Cumulative net activity"><BalanceChart items={items} short={period.short} days={period.days} through={through} /></Panel>
+      <Panel title="Monthly net activity over time">
+        <p className="net-chart-description">Income minus expenses since the start of the month, in USD.</p>
+        <BalanceChart items={items} short={period.short} days={period.days} through={through} />
+      </Panel>
       <Panel title="Spending by category">
         {spending.length ? <div className="spending-web">{spending.map((item) => <div key={item.name}>
           <div className="spend-top"><strong>{item.name}</strong><span>{money(item.amount)}</span></div>
@@ -365,7 +327,11 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
         </header>
 
         <main ref={main} className={`dashboard-main ${screen === 'Overview' ? 'overview-view' : ''}`}>
-          <div className="page-head"><div><p className="eyebrow">{screen === 'Overview' ? `${scope === 'Household' ? account.household : 'Your view'}` : 'Sample workspace'}</p><h1>{screen}</h1>
+          <div className="page-head"><div>
+            {screen === 'Overview' ? <>
+              <h1>{scope === 'Household' ? account.household : 'Your view'}</h1>
+              <p className="eyebrow">Overview</p>
+            </> : <><p className="eyebrow">Sample workspace</p><h1>{screen}</h1></>}
           </div>
             {account.household && <div className="scope" aria-label="Finance view">{(['Household', 'Individual'] as const).map((name) => <button type="button" key={name} aria-pressed={scope === name} onClick={() => setScope(name)}>{name}</button>)}</div>}
           </div>
