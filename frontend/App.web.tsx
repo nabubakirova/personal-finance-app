@@ -6,6 +6,7 @@ import { BalanceChart } from './src/web/BalanceChart';
 import { loadTransactions } from './src/web/expenses';
 import type { TransactionRow } from './src/web/expenses';
 import { QuickExpense } from './src/web/QuickExpense';
+import { TransferActivity } from './src/web/TransferActivity';
 import { budgets, goals, investments, money, paymentCards, people, periods, roundedMoney, sum } from './src/web/sample';
 import type { Person, Transaction } from './src/web/sample';
 import './src/web/dashboard.css';
@@ -401,6 +402,15 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
               </>}
               {screen === 'Income' && <Panel title="Income activity" action={<strong className="mono">{money(income)}</strong>}><Transactions items={items.filter((item) => item.amount > 0)} short={period.short} /></Panel>}
               {screen === 'Cards' && <Panel title="Payment cards"><Cards scope={scope} person={person} /></Panel>}
+              {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
+                key={account.householdId + period.month}
+                householdId={account.householdId}
+                userId={account.userId}
+                individual={scope === 'Individual'}
+                firstDay={period.month + '-01'}
+                lastDay={period.month + '-' + period.days}
+                defaultDay={period.month + '-' + String(period.through || 1).padStart(2, '0')}
+              />}
               {screen === 'Goals' && <Panel title="Savings goals"><Savings scope={scope} person={person} /></Panel>}
               {screen === 'Investments' && <Panel title="Holdings"><ul className="investment-list">{investments.filter((item) => scope === 'Household' || item.person === person).map((item) => <li key={item.ticker}><div><strong>{item.ticker}</strong><span>{item.name}</span></div><Avatar person={item.person} label /><strong className="mono">{money(item.value)}</strong></li>)}</ul></Panel>}
             </>
