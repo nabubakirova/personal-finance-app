@@ -52,18 +52,19 @@ export function BalanceChart({ items, short, days, through }: Props) {
       ctx.scale(dpr, dpr);
       const x = (day: number) => 3 + (width - 6) * day / days;
       const y = (amount: number) => 9 + (height - 18) * (high - amount) / (high - low);
+      const dayMode = document.documentElement.dataset.theme === 'day';
 
       for (const tick of ticks) {
         const level = y(tick);
         ctx.beginPath();
-        ctx.strokeStyle = '#263453';
+        ctx.strokeStyle = dayMode ? '#DCE3EF' : '#263453';
         ctx.moveTo(0, level);
         ctx.lineTo(width, level);
         ctx.stroke();
       }
 
       const fill = ctx.createLinearGradient(0, 0, 0, height);
-      fill.addColorStop(0, 'rgba(168, 181, 255, .38)');
+      fill.addColorStop(0, dayMode ? 'rgba(91, 105, 185, .23)' : 'rgba(168, 181, 255, .38)');
       fill.addColorStop(1, 'rgba(168, 181, 255, 0)');
       ctx.beginPath();
       smoothLine(ctx, balances, x, y);
@@ -74,12 +75,17 @@ export function BalanceChart({ items, short, days, through }: Props) {
 
       ctx.beginPath();
       smoothLine(ctx, balances, x, y);
-      ctx.strokeStyle = '#A8B5FF';
+      ctx.strokeStyle = dayMode ? '#5968B9' : '#A8B5FF';
       ctx.lineWidth = 2.4;
       ctx.shadowColor = '#A8B5FF55';
       ctx.shadowBlur = 12;
       ctx.stroke();
       ctx.shadowBlur = 0;
+
+      ctx.beginPath();
+      ctx.arc(x(through), y(end), 4, 0, Math.PI * 2);
+      ctx.fillStyle = dayMode ? '#5968B9' : '#A8B5FF';
+      ctx.fill();
 
       if (active) {
         ctx.beginPath();
@@ -90,14 +96,16 @@ export function BalanceChart({ items, short, days, through }: Props) {
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(x(active.day), y(active.value), 4, 0, Math.PI * 2);
-        ctx.fillStyle = '#F1F4FF';
+        ctx.fillStyle = dayMode ? '#253458' : '#F1F4FF';
         ctx.fill();
       }
     }
     const observer = new ResizeObserver(draw);
+    const themeObserver = new MutationObserver(draw);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     observer.observe(element);
     draw();
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); themeObserver.disconnect(); };
   }, [active, balances, days, high, low, through, ticks]);
 
   return (

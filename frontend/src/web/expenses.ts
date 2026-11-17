@@ -14,7 +14,7 @@ export async function loadTransactions(
 
   const query = supabase
     .from('transactions')
-    .select('id, kind, amount_cents, occurred_on, account_id, merchant_id, accounts!inner(name, owner_profile_id), categories(name), merchants(name)')
+    .select('id, kind, amount_cents, occurred_on, account_id, merchant_id, category_id, accounts!inner(name, owner_profile_id), categories(name), merchants(name)')
     .eq('household_id', householdId)
     .gte('occurred_on', firstDay)
     .lte('occurred_on', lastDay)
@@ -47,6 +47,7 @@ export type TransactionRow = {
   occurred_on: string;
   account_id: string;
   merchant_id: string | null;
+  category_id: string | null;
   accounts: { name: string; owner_profile_id: string };
   categories: { name: string } | null;
   merchants: { name: string } | null;
