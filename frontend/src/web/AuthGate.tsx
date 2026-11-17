@@ -16,7 +16,7 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="fintech auth-page">
       <main className="glass auth-card">
-        <div className="brand-web"><span aria-hidden>◈</span><strong>Our Finance</strong></div>
+        <div className="brand-web"><img className="owl-logo" src="./icons/owl-logo.png" alt="" /><strong>Our Finance</strong></div>
         <h1>{title}</h1>
         {children}
       </main>
