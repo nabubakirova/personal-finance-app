@@ -63,8 +63,8 @@ export function BalanceChart({ items, short, days, through }: Props) {
       }
 
       const fill = ctx.createLinearGradient(0, 0, 0, height);
-      fill.addColorStop(0, 'rgba(108, 141, 255, .38)');
-      fill.addColorStop(1, 'rgba(108, 141, 255, 0)');
+      fill.addColorStop(0, 'rgba(168, 181, 255, .38)');
+      fill.addColorStop(1, 'rgba(168, 181, 255, 0)');
       ctx.beginPath();
       smoothLine(ctx, balances, x, y);
       ctx.lineTo(x(through), height);
@@ -74,9 +74,9 @@ export function BalanceChart({ items, short, days, through }: Props) {
 
       ctx.beginPath();
       smoothLine(ctx, balances, x, y);
-      ctx.strokeStyle = '#a9bcff';
+      ctx.strokeStyle = '#A8B5FF';
       ctx.lineWidth = 2.4;
-      ctx.shadowColor = '#686aff';
+      ctx.shadowColor = '#A8B5FF55';
       ctx.shadowBlur = 12;
       ctx.stroke();
       ctx.shadowBlur = 0;
@@ -90,7 +90,7 @@ export function BalanceChart({ items, short, days, through }: Props) {
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(x(active.day), y(active.value), 4, 0, Math.PI * 2);
-        ctx.fillStyle = '#eef4ff';
+        ctx.fillStyle = '#F1F4FF';
         ctx.fill();
       }
     }
