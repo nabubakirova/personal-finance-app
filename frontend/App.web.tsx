@@ -7,7 +7,14 @@ import { loadTransactions } from './src/web/expenses';
 import type { TransactionRow } from './src/web/expenses';
 import { TransactionForm } from './src/web/TransactionForm';
 import { TransferActivity } from './src/web/TransferActivity';
-import { budgets, goals, investments, money, paymentCards, people, periods, roundedMoney } from './src/web/sample';
+import { spendingReport } from './src/web/reports';
+import { MonthlyBudgets } from './src/web/MonthlyBudgets';
+import { SavingsGoals } from './src/web/SavingsGoals';
+import { YearlyTrends } from './src/web/YearlyTrends';
+import { Icon } from './src/web/Icon';
+import { ExpenseCategoryForm } from './src/web/ExpenseCategoryForm';
+import { MerchantMark } from './src/web/MerchantMark';
+import { budgets, investments, money, paymentCards, people, periods, roundedMoney } from './src/web/sample';
 import type { Person, Transaction } from './src/web/sample';
 import './src/web/dashboard.css';
 
@@ -16,6 +23,7 @@ const navigation = [
 ] as const;
 type Screen = typeof navigation[number][0];
 type Scope = 'Household' | 'Individual';
+type Appearance = 'system' | 'light' | 'dark';
 type SavedExpense = Transaction & { month: string };
 const mobileTabs = navigation.filter(([name]) => name !== 'Income' && name !== 'Investments');
 
@@ -48,10 +56,6 @@ function Empty({ title, children }: { title: string; children: ReactNode }) {
   return <div className="empty"><span aria-hidden>◇</span><strong>{title}</strong><p>{children}</p></div>;
 }
 
-function Gauge({ value, color, label, className = '' }: { value: number; color: string; label?: string; className?: string }) {
-  return <div className={`gauge ${className}`} style={visualVars(color, value)} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
-}
-
 function Progress({ value, color }: { value: number; color: string }) {
   return <div className="progress" aria-hidden style={visualVars(color, value)}><span /></div>;
 }
@@ -76,12 +80,12 @@ function CountUp({ value }: { value: number }) {
   return <span aria-label={money(value)}><span aria-hidden>{money(display)}</span></span>;
 }
 
-function Transactions({ items, short, overview = false }: { items: Transaction[]; short: string; overview?: boolean }) {
+function Transactions({ items, short }: { items: Transaction[]; short: string }) {
   if (!items.length) return <Empty title="No transactions">There’s no activity to show for this view.</Empty>;
   return (
     <ul className="transactions-web">
       {items.map((item) => <li key={item.id} className="transaction-web" style={visualVars(people[item.person].color)}>
-        <span className="merchant-mark" aria-hidden>{overview ? item.merchant.split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase() : item.mark}</span>
+        <MerchantMark name={item.merchant} kind={item.amount > 0 ? 'income' : 'expense'} />
         <div className="merchant"><strong>{item.merchant}</strong><span className="transaction-date">{short} {item.day}</span><span className="mobile-transaction-meta">{short} {item.day} · <span style={{ color: people[item.person].color }}>{item.person}</span></span></div>
         <div className="chips"><span className="chip">{item.category}</span>{item.status && <span className={`chip ${item.status.toLowerCase()}`}>{item.status}</span>}</div>
         <Avatar person={item.person} label />
@@ -119,17 +123,18 @@ function MonthlyTransactions({ householdId, ownerId, month, days, kind, children
   return children(rows);
 }
 
-function DatabaseTransactions({ rows, short }: { rows: TransactionRow[]; short: string }) {
+function DatabaseTransactions({ rows, short, onCategorize, userId }: { rows: TransactionRow[]; short: string; onCategorize?: (row: TransactionRow) => void; userId?: string }) {
   if (!rows.length) return <Empty title="No transactions">There are no transactions for this month and view.</Empty>;
 
   return <ul className="transactions-web">
     {rows.map((row) => (
       <li key={row.id} className="transaction-web">
-        <span className="merchant-mark" aria-hidden>{row.kind === 'income' ? '↙' : '↗'}</span>
+        <MerchantMark name={row.merchants?.name ?? null} kind={row.kind} />
         <div className="merchant">
           <strong>{row.merchants?.name ?? row.accounts.name}</strong>
           <span className="transaction-date">{short} {Number(row.occurred_on.slice(8))}</span>
           <span className="mobile-transaction-meta">{short} {Number(row.occurred_on.slice(8))} · {row.accounts.name}</span>
+          {onCategorize && row.category_id === null && row.accounts.owner_profile_id === userId && <button type="button" className="text-btn categorize-btn" onClick={() => onCategorize(row)}>Assign category</button>}
         </div>
         <div className="chips"><span className="chip">{row.categories?.name ?? 'Uncategorized'}</span></div>
         <span className="desktop-expense-account">{row.accounts.name}</span>
@@ -139,9 +144,13 @@ function DatabaseTransactions({ rows, short }: { rows: TransactionRow[]; short: 
   </ul>;
 }
 
-function FilteredExpenses({ rows, short }: { rows: TransactionRow[]; short: string }) {
+function FilteredExpenses({ rows, short, uncategorized, onUncategorizedChange, householdId, userId, onSaved }: {
+  rows: TransactionRow[]; short: string; uncategorized: boolean; onUncategorizedChange: (value: boolean) => void;
+  householdId: string; userId: string; onSaved: () => void;
+}) {
   const [merchantId, setMerchantId] = useState('');
   const [accountId, setAccountId] = useState('');
+  const [editing, setEditing] = useState<TransactionRow | null>(null);
   const withoutMerchant = 'no-merchant';
 
   // Use record IDs so accounts with the same name can be filtered separately.
@@ -156,9 +165,9 @@ function FilteredExpenses({ rows, short }: { rows: TransactionRow[]; short: stri
   const visible = rows.filter((row) =>
     (!merchantId || (row.merchant_id ?? withoutMerchant) === merchantId)
     && (!accountId || row.account_id === accountId),
-  );
+  ).filter((row) => !uncategorized || row.category_id === null);
   const total = visible.reduce((sum, row) => sum + row.amount_cents, 0);
-  const hasFilters = Boolean(merchantId || accountId);
+  const hasFilters = Boolean(merchantId || accountId || uncategorized);
 
   return <>
     <div className="expense-filters" role="group" aria-label="Expense filters">
@@ -170,32 +179,74 @@ function FilteredExpenses({ rows, short }: { rows: TransactionRow[]; short: stri
         <option value="">All accounts</option>
         {[...accounts].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      {hasFilters && <button type="button" className="text-btn" onClick={() => { setMerchantId(''); setAccountId(''); }}>Clear filters</button>}
+      <label className="filter-check"><input type="checkbox" checked={uncategorized} onChange={(event) => onUncategorizedChange(event.target.checked)} />Uncategorized only</label>
+      {hasFilters && <button type="button" className="text-btn" onClick={() => { setMerchantId(''); setAccountId(''); onUncategorizedChange(false); }}>Clear filters</button>}
     </div>
     <p className="expense-filter-total" role="status">{hasFilters ? 'Matching expenses' : 'Total expenses'} <strong className="mono">{money(total / 100)}</strong></p>
+    {editing && <ExpenseCategoryForm key={editing.id} householdId={householdId} row={editing} onSaved={onSaved} onClose={() => setEditing(null)} />}
     {hasFilters && !visible.length
       ? <Empty title="No matching expenses">Try a different merchant or account, or clear the filters.</Empty>
-      : <DatabaseTransactions rows={visible} short={short} />}
+      : <DatabaseTransactions rows={visible} short={short} onCategorize={setEditing} userId={userId} />}
   </>;
 }
 
-function OverviewActivity({ rows, period, person, onSeeExpenses }: {
+function SpendingReport({ rows, group, color, onUncategorized }: {
+  rows: TransactionRow[];
+  group: 'category' | 'merchant';
+  color: string;
+  onUncategorized?: () => void;
+}) {
+  const report = spendingReport(rows, group);
+  if (!report.entries.length) return <Empty title="No expenses">There are no expenses for this month and view.</Empty>;
+
+  return <>
+    <p className="report-total">Total spent <strong className="mono">{money(report.totalCents / 100)}</strong></p>
+    <ul className="spending-web report-list spending-report-list">
+      {report.entries.map((entry) => <li key={entry.id}>
+        <div className="spend-top">{group === 'category' && entry.name === 'Uncategorized' && onUncategorized
+          ? <button type="button" className="report-category-link" onClick={onUncategorized}>Uncategorized <span aria-hidden>→</span></button>
+          : group === 'merchant' ? <span className="report-merchant-label"><MerchantMark name={entry.id === 'no-merchant' ? null : entry.name} /><strong>{entry.name}</strong></span>
+          : <strong>{entry.name}</strong>}<strong className="mono">{money(entry.cents / 100)}</strong></div>
+        <Progress value={entry.percent} color={color} />
+        <div className="report-detail"><span>{entry.count} {entry.count === 1 ? 'expense' : 'expenses'}</span><span>{entry.percent.toFixed(1)}% of spending</span></div>
+      </li>)}
+    </ul>
+  </>;
+}
+
+function MonthlyComparison({ householdId, ownerId, month, netCents }: { householdId: string; ownerId: string | null; month: string; netCents: number }) {
+  const [previous, setPrevious] = useState<{ net: number; label: string }>();
+  useEffect(() => {
+    const request = new AbortController();
+    const [year, monthNumber] = month.split('-').map(Number);
+    const first = new Date(Date.UTC(year, monthNumber - 2, 1));
+    const last = new Date(Date.UTC(year, monthNumber - 1, 0));
+    setPrevious(undefined);
+    loadTransactions(householdId, first.toISOString().slice(0, 10), last.toISOString().slice(0, 10), ownerId, request.signal)
+      .then((rows) => {
+        if (!request.signal.aborted && rows.length) setPrevious({
+          net: rows.reduce((total, row) => total + (row.kind === 'income' ? row.amount_cents : -row.amount_cents), 0),
+          label: first.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }),
+        });
+      }).catch(() => { /* The current month's summary remains usable if comparison loading fails. */ });
+    return () => request.abort();
+  }, [householdId, ownerId, month]);
+  if (!previous) return null;
+  const difference = netCents - previous.net;
+  return <p className="hero-explanation">{difference === 0 ? `Same net activity as ${previous.label}.` : `Net activity ${difference > 0 ? 'increased' : 'decreased'} by ${money(Math.abs(difference) / 100)} vs ${previous.label}.`}</p>;
+}
+
+function OverviewActivity({ rows, period, person, householdId, ownerId, onSeeExpenses, onUncategorized }: {
   rows: TransactionRow[];
   period: typeof periods[number];
   person: Person;
+  householdId: string;
+  ownerId: string | null;
   onSeeExpenses: () => void;
+  onUncategorized: () => void;
 }) {
   const income = rows.reduce((total, row) => total + (row.kind === 'income' ? row.amount_cents : 0), 0) / 100;
   const expenses = rows.reduce((total, row) => total + (row.kind === 'expense' ? row.amount_cents : 0), 0) / 100;
-  const categoryTotals = new Map<string, number>();
-  for (const row of rows) {
-    if (row.kind === 'expense') {
-      const category = row.categories?.name ?? 'Uncategorized';
-      categoryTotals.set(category, (categoryTotals.get(category) ?? 0) + row.amount_cents);
-    }
-  }
-  const spending = Array.from(categoryTotals, ([name, cents]) => ({ name, amount: cents / 100 }))
-    .sort((a, b) => b.amount - a.amount);
   const items = rows.map((row) => ({
     day: Number(row.occurred_on.slice(8)),
     amount: (row.kind === 'income' ? 1 : -1) * row.amount_cents / 100,
@@ -207,36 +258,32 @@ function OverviewActivity({ rows, period, person, onSeeExpenses }: {
       <div className="hero-copy">
         <h2>Net activity this month</h2>
         <div className="hero-number"><CountUp value={income - expenses} /></div>
+        <p className="hero-explanation">{expenses > income ? `Expenses exceeded income by ${money(expenses - income)}.` : income > expenses ? `Income exceeded expenses by ${money(income - expenses)}.` : 'Income and expenses are balanced.'}</p>
+        <MonthlyComparison householdId={householdId} ownerId={ownerId} month={period.month} netCents={Math.round((income - expenses) * 100)} />
       </div>
       <dl className="hero-metrics">
         <div><dt>Income</dt><dd>{money(income)}</dd></div>
         <div><dt>Expenses</dt><dd>{money(expenses)}</dd></div>
       </dl>
     </section>
-    {rows.length > 0 && <div className="dashboard-grid">
-      <Panel title="Monthly net activity over time">
-        <p className="net-chart-description">Income minus expenses since the start of the month, in USD.</p>
-        <BalanceChart items={items} short={period.short} days={period.days} through={through} />
-      </Panel>
+    {rows.length > 0 && <Panel title="Monthly cash flow" action={<details className="chart-info"><summary aria-label="About monthly cash flow">i</summary><p>Income minus expenses since the start of the month, in USD.</p></details>}>
+      <BalanceChart items={items} short={period.short} days={period.days} through={through} />
+    </Panel>}
+    <div className="dashboard-grid equal">
       <Panel title="Spending by category">
-        {spending.length ? <div className="spending-web">{spending.map((item) => <div key={item.name}>
-          <div className="spend-top"><strong>{item.name}</strong><span>{money(item.amount)}</span></div>
-          <Progress value={item.amount / expenses * 100} color={people[person].color} />
-        </div>)}</div> : <Empty title="No expenses">There are no expenses in this view.</Empty>}
+        <SpendingReport rows={rows} group="category" color={people[person].color} onUncategorized={onUncategorized} />
       </Panel>
-    </div>}
+      <Panel title="Spending by merchant">
+        <SpendingReport rows={rows} group="merchant" color={people[person].color} />
+      </Panel>
+    </div>
+    <Panel title="Monthly budgets">
+      <MonthlyBudgets householdId={householdId} ownerId={ownerId} month={period.month} rows={rows} />
+    </Panel>
     <Panel title="Recent transactions" className="overview-transactions" action={<button type="button" className="text-btn" onClick={onSeeExpenses}>See expenses →</button>}>
       <DatabaseTransactions rows={rows.slice(0, 5)} short={period.short} />
     </Panel>
   </>;
-}
-
-function Savings({ scope, person }: { scope: Scope; person: Person }) {
-  return <div className="savings-list">{goals.filter((goal) => scope === 'Household' || goal.person === person).map((goal) => {
-    const color = people[goal.person].color;
-    const percent = Math.round(goal.saved / goal.target * 100);
-    return <div className="saving" key={goal.name}><div className="saving-ring"><Gauge value={percent} color={color} label={`${percent}% saved`} /><span>{percent}%</span></div><div><strong>{goal.name}</strong><p>{money(goal.saved)} <span>of {roundedMoney(goal.target)}</span></p></div><Avatar person={goal.person} /></div>;
-  })}</div>;
 }
 
 function Cards({ scope, person }: { scope: Scope; person: Person }) {
@@ -253,10 +300,33 @@ function Cards({ scope, person }: { scope: Scope; person: Person }) {
 }
 
 export default function App() {
-  return <AuthGate>{(account) => <WebDashboard account={account} />}</AuthGate>;
+  const [appearanceChoice, setAppearanceChoice] = useState<Appearance>(() => {
+    try {
+      const saved = window.localStorage.getItem('our-finance-appearance');
+      return saved === 'light' || saved === 'dark' ? saved : 'system';
+    } catch { return 'system'; }
+  });
+  useEffect(() => {
+    const appearance = window.matchMedia('(prefers-color-scheme: light)');
+    function updateTheme() {
+      const light = appearanceChoice === 'light' || (appearanceChoice === 'system' && appearance.matches);
+      document.documentElement.dataset.theme = light ? 'day' : 'night';
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#F3F6FC' : '#0B1020');
+    }
+    updateTheme();
+    try { window.localStorage.setItem('our-finance-appearance', appearanceChoice); }
+    catch { /* Appearance still works when storage is unavailable. */ }
+    appearance.addEventListener('change', updateTheme);
+    return () => appearance.removeEventListener('change', updateTheme);
+  }, [appearanceChoice]);
+  return <AuthGate>{(account) => <WebDashboard account={account} appearanceChoice={appearanceChoice} onAppearanceChange={setAppearanceChoice} />}</AuthGate>;
 }
 
-function WebDashboard({ account }: { account: WorkspaceAccount }) {
+function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
+  account: WorkspaceAccount;
+  appearanceChoice: Appearance;
+  onAppearanceChange: (value: Appearance) => void;
+}) {
   // The sample transactions still use the two fixture names.
   const person: Person = account.displayName === 'Partner' ? 'Partner' : 'You';
   const expenseKey = `our-finance-expenses-v2:${account.userId}`;
@@ -267,7 +337,7 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
   const [loading, setLoading] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [popover, setPopover] = useState<'notifications' | 'profile'>();
+  const [popover, setPopover] = useState<'notifications' | 'profile' | 'appearance'>();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [unread, setUnread] = useState(true);
@@ -275,6 +345,8 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
   const [announcement, setAnnouncement] = useState('');
   const [transactionKind, setTransactionKind] = useState<TransactionRow['kind'] | null>(null);
   const [transactionRevision, setTransactionRevision] = useState(0);
+  const [uncategorizedOnly, setUncategorizedOnly] = useState(false);
+  const transactionDialog = useRef<HTMLDialogElement>(null);
   const moreDialog = useRef<HTMLDialogElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -318,6 +390,7 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
 
   function navigate(next: Screen) {
     setScreen(next);
+    setUncategorizedOnly(false);
     setPopover(undefined);
     dialog.current?.close();
     moreDialog.current?.close();
@@ -333,14 +406,14 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
   return (
     <div className={`fintech ${collapsed ? 'collapsed' : ''}`}>
       <aside className="sidebar-web">
-        <div className="brand-web"><span aria-hidden>◈</span><strong>Our Finance</strong></div>
-        <nav aria-label="Main navigation">{navigation.map(([name, icon]) => <button key={name} className={screen === name ? 'active' : ''} type="button" aria-current={screen === name ? 'page' : undefined} aria-label={name} title={name} onClick={() => navigate(name)}><span aria-hidden>{icon}</span><span>{name}</span></button>)}</nav>
+        <div className="brand-web"><img className="owl-logo" src="./icons/owl-logo.png" alt="" /><strong>Our Finance</strong></div>
+        <nav aria-label="Main navigation">{navigation.map(([name]) => <button key={name} className={screen === name ? 'active' : ''} type="button" aria-current={screen === name ? 'page' : undefined} aria-label={name} title={name} onClick={() => navigate(name)}><span aria-hidden><Icon name={name} /></span><span>{name}</span></button>)}</nav>
         <button className="collapse-btn" type="button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed}><span aria-hidden>{collapsed ? '»' : '«'}</span><span>Collapse</span></button>
       </aside>
 
       <div className="workspace">
         <header className="topbar">
-          <div className="mobile-brand"><span aria-hidden>◈</span> Our Finance</div>
+          <div className="mobile-brand"><img className="owl-logo" src="./icons/owl-logo.png" alt="" /> Our Finance</div>
           <button type="button" className="search-button" aria-label="Search" onClick={() => setSearchOpen(true)}><span aria-hidden>⌕</span><span>Search anything</span><kbd>⌘ K</kbd></button>
           <div className="top-tools">
             <div className="month-picker">
@@ -348,11 +421,18 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
               <span aria-live="polite"><span className="month-long">{period.name}</span><span className="month-short">{period.short} 2026</span></span>
               <button type="button" aria-label="Next month" disabled={month === periods.length - 1} onClick={() => setMonth(month + 1)}>›</button>
             </div>
+            <button className="top-icon appearance-toggle" type="button" aria-label="Appearance" title="Appearance" aria-expanded={popover === 'appearance'} aria-controls="appearance-options" onClick={() => setPopover(popover === 'appearance' ? undefined : 'appearance')}><Icon name="Appearance" /></button>
             <button className="top-icon" type="button" aria-label="Notifications" aria-expanded={popover === 'notifications'} onClick={() => { setPopover(popover === 'notifications' ? undefined : 'notifications'); setUnread(false); }}><span className="bell" aria-hidden />{unread && <i />}</button>
             <button className="profile-button" type="button" aria-label="Profile" aria-expanded={popover === 'profile'} onClick={() => setPopover(popover === 'profile' ? undefined : 'profile')}><Avatar person={person} /></button>
           </div>
-          {popover && <section className="top-popover glass" aria-label={popover === 'profile' ? 'Profile' : 'Notifications'}>
-            {popover === 'profile' ? <>
+          {popover && <section className="top-popover glass" aria-label={popover === 'appearance' ? 'Appearance' : popover === 'profile' ? 'Profile' : 'Notifications'}>
+            {popover === 'appearance' ? <>
+              <h2>Appearance</h2>
+              <div className="appearance-options" id="appearance-options" role="group" aria-label="Choose appearance">
+                {([['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']] as const).map(([value, label]) => <button type="button" key={value} aria-pressed={appearanceChoice === value} onClick={() => onAppearanceChange(value)}>{label}</button>)}
+              </div>
+              <p>Automatic follows your device’s appearance.</p>
+            </> : popover === 'profile' ? <>
               <h2>{account.displayName}</h2>
               <p className="account-household">{account.household ?? 'No household yet'}</p>
               {signOutError && <p role="alert">{signOutError}</p>}
@@ -372,7 +452,10 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
               <p className="eyebrow">Overview</p>
             </> : <><p className="eyebrow">Sample workspace</p><h1>{screen}</h1></>}
           </div>
-            {account.household && <div className="scope" aria-label="Finance view">{(['Household', 'Individual'] as const).map((name) => <button type="button" key={name} aria-pressed={scope === name} onClick={() => setScope(name)}>{name}</button>)}</div>}
+            <div className="page-actions">
+              {account.household && <div className="scope" aria-label="Finance view">{(['Household', 'Individual'] as const).map((name) => <button type="button" key={name} aria-pressed={scope === name} onClick={() => setScope(name)}>{name}</button>)}</div>}
+              {account.householdId && <button type="button" className="primary-action" onClick={() => transactionDialog.current?.showModal()} aria-haspopup="dialog"><Icon name="Plus" />Add transaction</button>}
+            </div>
           </div>
           {loading ? <div className="skeleton-layout" aria-busy="true" aria-label="Loading dashboard"><div /><div /><div /></div> : (
             <>
@@ -382,10 +465,17 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
                 ownerId={scope === 'Individual' ? account.userId : null}
                 month={period.month}
                 days={period.days}
-              >{(rows) => <OverviewActivity rows={rows} period={period} person={person} onSeeExpenses={() => navigate('Expenses')} />}
+              >{(rows) => <OverviewActivity rows={rows} period={period} person={person} householdId={account.householdId!} ownerId={scope === 'Individual' ? account.userId : null} onSeeExpenses={() => navigate('Expenses')} onUncategorized={() => { navigate('Expenses'); setUncategorizedOnly(true); }} />}
               </MonthlyTransactions> : <Panel title="Monthly activity"><Empty title="No household">Join a household to see its transactions.</Empty></Panel>)}
+              {screen === 'Overview' && account.householdId && <Panel title="Monthly and yearly trends">
+                <YearlyTrends key={account.householdId + scope + period.month.slice(0, 4) + transactionRevision}
+                  householdId={account.householdId} ownerId={scope === 'Individual' ? account.userId : null}
+                  initialYear={Number(period.month.slice(0, 4))} />
+              </Panel>}
               {screen === 'Overview' && <div className="dashboard-grid equal">
-                <Panel title="Sample savings goals" action={<button type="button" className="text-btn" onClick={() => navigate('Goals')}>View goals →</button>}><Savings scope={scope} person={person} /></Panel>
+                <Panel title="Savings goals" action={<button type="button" className="text-btn" onClick={() => navigate('Goals')}>View goals →</button>}>
+                  {account.householdId ? <SavingsGoals key={account.householdId + scope} householdId={account.householdId} ownerId={scope === 'Individual' ? account.userId : null} /> : <p>Join a household to create savings goals.</p>}
+                </Panel>
                 <Panel title="Sample payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}><Cards scope={scope} person={person} /></Panel>
               </div>}
               {screen === 'Expenses' && <>
@@ -397,7 +487,7 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
                     month={period.month}
                     days={period.days}
                     kind="expense"
-                  >{(rows) => <FilteredExpenses rows={rows} short={period.short} />}</MonthlyTransactions> : <Empty title="No household">Join a household to see its expenses.</Empty>}
+                  >{(rows) => <FilteredExpenses rows={rows} short={period.short} uncategorized={uncategorizedOnly} onUncategorizedChange={setUncategorizedOnly} householdId={account.householdId!} userId={account.userId} onSaved={() => { setTransactionRevision((value) => value + 1); setAnnouncement('Category updated.'); }} />}</MonthlyTransactions> : <Empty title="No household">Join a household to see its expenses.</Empty>}
                 </Panel>
                 {localItems.some((item) => scope === 'Household' || item.person === person) && (
                   <Panel title="Expenses saved on this device">
@@ -428,7 +518,9 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
                 lastDay={period.month + '-' + period.days}
                 defaultDay={period.month + '-' + String(period.through || 1).padStart(2, '0')}
               />}
-              {screen === 'Goals' && <Panel title="Savings goals"><Savings scope={scope} person={person} /></Panel>}
+              {screen === 'Goals' && <Panel title="Savings goals">
+                {account.householdId ? <SavingsGoals key={account.householdId + scope} householdId={account.householdId} ownerId={scope === 'Individual' ? account.userId : null} editable /> : <p>Join a household to create savings goals.</p>}
+              </Panel>}
               {screen === 'Investments' && <Panel title="Holdings"><ul className="investment-list">{investments.filter((item) => scope === 'Household' || item.person === person).map((item) => <li key={item.ticker}><div><strong>{item.ticker}</strong><span>{item.name}</span></div><Avatar person={item.person} label /><strong className="mono">{money(item.value)}</strong></li>)}</ul></Panel>}
             </>
           )}
@@ -436,11 +528,16 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
       </div>
 
       <nav className="mobile-tabs" aria-label="Mobile navigation">
-        {mobileTabs.map(([name, icon]) => <button key={name} type="button" aria-current={screen === name ? 'page' : undefined} onClick={() => navigate(name)}><span aria-hidden>{icon}</span>{name}</button>)}
-        <button type="button" aria-current={screen === 'Income' || screen === 'Investments' ? 'page' : undefined} aria-haspopup="dialog" onClick={() => moreDialog.current?.showModal()}><span aria-hidden>···</span>More</button>
+        {mobileTabs.map(([name]) => <button key={name} type="button" aria-current={screen === name ? 'page' : undefined} onClick={() => navigate(name)}><Icon name={name} />{name}</button>)}
+        <button type="button" aria-current={screen === 'Income' || screen === 'Investments' ? 'page' : undefined} aria-haspopup="dialog" onClick={() => moreDialog.current?.showModal()}><Icon name="More" />More</button>
       </nav>
       {account.householdId && <button className="expense-fab" type="button" aria-label={screen === 'Income' ? 'Add income' : 'Add expense'} aria-haspopup="dialog" onClick={() => setTransactionKind(screen === 'Income' ? 'income' : 'expense')}>+</button>}
       <span className={announcement ? 'expense-confirmation' : 'sr-status'} role="status">{announcement}</span>
+      <dialog ref={transactionDialog} className="glass mobile-dialog more-dialog" aria-labelledby="transaction-choice-title">
+        <div className="dialog-heading"><h2 id="transaction-choice-title">Add transaction</h2><button type="button" aria-label="Close transaction choices" onClick={() => transactionDialog.current?.close()}>×</button></div>
+        <button type="button" onClick={() => { transactionDialog.current?.close(); setTransactionKind('expense'); }}><Icon name="Expenses" /> Add expense</button>
+        <button type="button" onClick={() => { transactionDialog.current?.close(); setTransactionKind('income'); }}><Icon name="Income" /> Add income</button>
+      </dialog>
       {transactionKind && account.householdId && <TransactionForm
         kind={transactionKind}
         householdId={account.householdId}
@@ -460,7 +557,7 @@ function WebDashboard({ account }: { account: WorkspaceAccount }) {
       <dialog ref={dialog} className="search-dialog glass" aria-label="Search Our Finance" onClose={() => { setSearchOpen(false); setQuery(''); }}>
         <div className="search-input-row"><span aria-hidden>⌕</span><input autoFocus aria-label="Search pages and transactions" placeholder="Search pages and transactions" value={query} onChange={(event) => setQuery(event.target.value)} /><button type="button" onClick={() => dialog.current?.close()} aria-label="Close search">Esc</button></div>
         <div className="search-results">
-          {searchPages.map(([name, icon]) => <button key={name} type="button" onClick={() => navigate(name)}><span aria-hidden>{icon}</span>{name}</button>)}
+          {searchPages.map(([name]) => <button key={name} type="button" onClick={() => navigate(name)}><Icon name={name} />{name}</button>)}
           {searchItems.map((item) => <button key={item.id} type="button" onClick={() => navigate(item.amount > 0 ? 'Income' : 'Expenses')}><Avatar person={item.person} />{item.merchant}<span className="mono search-amount">{money(item.amount)}</span></button>)}
           {!searchPages.length && !searchItems.length && <Empty title="No results">Try a page name, merchant, or category.</Empty>}
         </div>
