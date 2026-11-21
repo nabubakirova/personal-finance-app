@@ -248,6 +248,36 @@ html[data-theme='day'] .primary-action { color: #FFFFFF !important; }
 
 .spending-web { display: grid; gap: 12px; }
 .report-list { list-style: none; padding: 0; margin: 16px 0 0; }
+.bank-connections { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.bank-connections li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.bank-connection-mark { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 12px; color: var(--lavender); background: color-mix(in srgb, var(--lavender), var(--surface) 90%); }
+.bank-connection-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.bank-connection-copy span { color: var(--muted); font-size: 13px; }
+.simplefin-manage { grid-column: 1 / -1; }
+.simplefin-setup, .simplefin-panel { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.simplefin-panel > p, .simplefin-setup p { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.simplefin-panel h3 { font-size: 18px; margin-top: 24px; }
+.simplefin-account, .simplefin-review-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(130px, 1fr) minmax(140px, 1fr) auto; align-items: end; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.simplefin-account > div, .simplefin-review-row > div { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.simplefin-account span, .simplefin-review-row span, .simplefin-meta { color: var(--muted); font-size: 14px; }
+.simplefin-panel label { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 14px; }
+.simplefin-panel select { min-width: 0; width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.simplefin-amount { font-variant-numeric: tabular-nums; align-self: center; }
+.simplefin-panel button, .simplefin-setup button { min-height: 44px; }
+.simplefin-panel button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 1100px) {
+  .simplefin-account, .simplefin-review-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 767.98px) {
+  .simplefin-account, .simplefin-review-row { grid-template-columns: minmax(0, 1fr); }
+  .simplefin-panel, .simplefin-setup { padding: 12px; }
+}
+.fintech .bank-sync-status:not(:empty) { margin-top: 16px; font-size: 14px; }
+@media (max-width: 480px) {
+  .bank-connections li { grid-template-columns: 36px minmax(0, 1fr); gap: 12px; }
+  .bank-connection-mark { width: 36px; height: 36px; }
+  .bank-connections .primary-action { grid-column: 2; justify-self: start; min-width: 88px; }
+}
 .spending-report-list { gap: 16px; }
 .spending-report-list .spend-top { min-height: 44px; align-items: center; margin-bottom: 8px; gap: 16px; }
 .spending-report-list .spend-top > :last-child { flex-shrink: 0; }
