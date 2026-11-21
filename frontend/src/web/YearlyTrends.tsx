@@ -5,10 +5,11 @@ import { money } from './sample';
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export function YearlyTrends({ householdId, ownerId, initialYear }: {
+export function YearlyTrends({ householdId, ownerId, initialYear, revision = 0 }: {
   householdId: string;
   ownerId: string | null;
   initialYear: number;
+  revision?: number;
 }) {
   const [year, setYear] = useState(initialYear);
   const [result, setResult] = useState<{ year: number; report: ReturnType<typeof yearlyReport> }>();
@@ -24,7 +25,7 @@ export function YearlyTrends({ householdId, ownerId, initialYear }: {
       .then((rows) => { if (!request.signal.aborted) setResult({ year, report: yearlyReport(rows, year) }); })
       .catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
-  }, [householdId, ownerId, year, attempt]);
+  }, [householdId, ownerId, year, attempt, revision]);
 
   const report = result?.year === year ? result.report : undefined;
   // Keep all twelve rows mounted while loading so the page height stays stable.

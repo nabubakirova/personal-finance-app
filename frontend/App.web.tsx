@@ -14,6 +14,7 @@ import { YearlyTrends } from './src/web/YearlyTrends';
 import { Icon } from './src/web/Icon';
 import { ExpenseCategoryForm } from './src/web/ExpenseCategoryForm';
 import { MerchantMark } from './src/web/MerchantMark';
+import { BankConnections } from './src/web/BankConnections';
 import { budgets, investments, money, paymentCards, people, periods, roundedMoney } from './src/web/sample';
 import type { Person, Transaction } from './src/web/sample';
 import './src/web/dashboard.css';
@@ -95,12 +96,13 @@ function Transactions({ items, short }: { items: Transaction[]; short: string })
   );
 }
 
-function MonthlyTransactions({ householdId, ownerId, month, days, kind, children }: {
+function MonthlyTransactions({ householdId, ownerId, month, days, kind, revision = 0, children }: {
   householdId: string;
   ownerId: string | null;
   month: string;
   days: number;
   kind?: TransactionRow['kind'];
+  revision?: number;
   children: (rows: TransactionRow[]) => ReactNode;
 }) {
   const [rows, setRows] = useState<TransactionRow[]>();
@@ -109,18 +111,19 @@ function MonthlyTransactions({ householdId, ownerId, month, days, kind, children
 
   useEffect(() => {
     const request = new AbortController();
+    setFailed(false);
     loadTransactions(householdId, month + '-01', month + '-' + days, ownerId, request.signal, kind)
       .then((data) => { if (!request.signal.aborted) setRows(data); })
       .catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
-  }, [householdId, ownerId, month, days, kind, attempt]);
+  }, [householdId, ownerId, month, days, kind, attempt, revision]);
 
-  if (failed) return <div className="empty">
+  const errorNotice = failed && <div className="empty">
     <p role="alert">Could not load transactions.</p>
     <button className="text-btn" type="button" onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}>Try again</button>
   </div>;
-  if (!rows) return <p role="status">Loading transactions…</p>;
-  return children(rows);
+  if (!rows) return errorNotice || <p role="status">Loading transactions…</p>;
+  return <>{errorNotice}{children(rows)}</>;
 }
 
 function DatabaseTransactions({ rows, short, onCategorize, userId }: { rows: TransactionRow[]; short: string; onCategorize?: (row: TransactionRow) => void; userId?: string }) {
@@ -183,7 +186,7 @@ function FilteredExpenses({ rows, short, uncategorized, onUncategorizedChange, h
       {hasFilters && <button type="button" className="text-btn" onClick={() => { setMerchantId(''); setAccountId(''); onUncategorizedChange(false); }}>Clear filters</button>}
     </div>
     <p className="expense-filter-total" role="status">{hasFilters ? 'Matching expenses' : 'Total expenses'} <strong className="mono">{money(total / 100)}</strong></p>
-    {editing && <ExpenseCategoryForm key={editing.id} householdId={householdId} row={editing} onSaved={onSaved} onClose={() => setEditing(null)} />}
+    {editing && <ExpenseCategoryForm key={editing.id} householdId={householdId} row={editing} onSaved={() => { setEditing(null); onSaved(); }} onClose={() => setEditing(null)} />}
     {hasFilters && !visible.length
       ? <Empty title="No matching expenses">Try a different merchant or account, or clear the filters.</Empty>
       : <DatabaseTransactions rows={visible} short={short} onCategorize={setEditing} userId={userId} />}
@@ -214,7 +217,7 @@ function SpendingReport({ rows, group, color, onUncategorized }: {
   </>;
 }
 
-function MonthlyComparison({ householdId, ownerId, month, netCents }: { householdId: string; ownerId: string | null; month: string; netCents: number }) {
+function MonthlyComparison({ householdId, ownerId, month, netCents, revision }: { householdId: string; ownerId: string | null; month: string; netCents: number; revision: number }) {
   const [previous, setPrevious] = useState<{ net: number; label: string }>();
   useEffect(() => {
     const request = new AbortController();
@@ -230,18 +233,19 @@ function MonthlyComparison({ householdId, ownerId, month, netCents }: { househol
         });
       }).catch(() => { /* The current month's summary remains usable if comparison loading fails. */ });
     return () => request.abort();
-  }, [householdId, ownerId, month]);
+  }, [householdId, ownerId, month, revision]);
   if (!previous) return null;
   const difference = netCents - previous.net;
   return <p className="hero-explanation">{difference === 0 ? `Same net activity as ${previous.label}.` : `Net activity ${difference > 0 ? 'increased' : 'decreased'} by ${money(Math.abs(difference) / 100)} vs ${previous.label}.`}</p>;
 }
 
-function OverviewActivity({ rows, period, person, householdId, ownerId, onSeeExpenses, onUncategorized }: {
+function OverviewActivity({ rows, period, person, householdId, ownerId, revision, onSeeExpenses, onUncategorized }: {
   rows: TransactionRow[];
   period: typeof periods[number];
   person: Person;
   householdId: string;
   ownerId: string | null;
+  revision: number;
   onSeeExpenses: () => void;
   onUncategorized: () => void;
 }) {
@@ -259,7 +263,7 @@ function OverviewActivity({ rows, period, person, householdId, ownerId, onSeeExp
         <h2>Net activity this month</h2>
         <div className="hero-number"><CountUp value={income - expenses} /></div>
         <p className="hero-explanation">{expenses > income ? `Expenses exceeded income by ${money(expenses - income)}.` : income > expenses ? `Income exceeded expenses by ${money(income - expenses)}.` : 'Income and expenses are balanced.'}</p>
-        <MonthlyComparison householdId={householdId} ownerId={ownerId} month={period.month} netCents={Math.round((income - expenses) * 100)} />
+        <MonthlyComparison householdId={householdId} ownerId={ownerId} month={period.month} netCents={Math.round((income - expenses) * 100)} revision={revision} />
       </div>
       <dl className="hero-metrics">
         <div><dt>Income</dt><dd>{money(income)}</dd></div>
@@ -460,15 +464,20 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
           {loading ? <div className="skeleton-layout" aria-busy="true" aria-label="Loading dashboard"><div /><div /><div /></div> : (
             <>
               {screen === 'Overview' && (account.householdId ? <MonthlyTransactions
-                key={period.month + scope + transactionRevision}
+                key={period.month + scope}
+                revision={transactionRevision}
                 householdId={account.householdId}
                 ownerId={scope === 'Individual' ? account.userId : null}
                 month={period.month}
                 days={period.days}
-              >{(rows) => <OverviewActivity rows={rows} period={period} person={person} householdId={account.householdId!} ownerId={scope === 'Individual' ? account.userId : null} onSeeExpenses={() => navigate('Expenses')} onUncategorized={() => { navigate('Expenses'); setUncategorizedOnly(true); }} />}
+              >{(rows) => <OverviewActivity rows={rows} period={period} person={person} householdId={account.householdId!} ownerId={scope === 'Individual' ? account.userId : null} revision={transactionRevision} onSeeExpenses={() => navigate('Expenses')} onUncategorized={() => { navigate('Expenses'); setUncategorizedOnly(true); }} />}
               </MonthlyTransactions> : <Panel title="Monthly activity"><Empty title="No household">Join a household to see its transactions.</Empty></Panel>)}
+              {screen === 'Overview' && account.householdId && <Panel title="Your bank connections">
+                <BankConnections key={account.householdId + account.userId} householdId={account.householdId} userId={account.userId}
+                  onSynced={() => setTransactionRevision((value) => value + 1)} />
+              </Panel>}
               {screen === 'Overview' && account.householdId && <Panel title="Monthly and yearly trends">
-                <YearlyTrends key={account.householdId + scope + period.month.slice(0, 4) + transactionRevision}
+                <YearlyTrends key={account.householdId + scope + period.month.slice(0, 4)} revision={transactionRevision}
                   householdId={account.householdId} ownerId={scope === 'Individual' ? account.userId : null}
                   initialYear={Number(period.month.slice(0, 4))} />
               </Panel>}
@@ -481,7 +490,8 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
               {screen === 'Expenses' && <>
                 <Panel title="Expense activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setTransactionKind('expense')}>Add expense</button>}>
                   {account.householdId ? <MonthlyTransactions
-                    key={period.month + scope + transactionRevision}
+                    key={period.month + scope}
+                    revision={transactionRevision}
                     householdId={account.householdId}
                     ownerId={scope === 'Individual' ? account.userId : null}
                     month={period.month}
@@ -497,7 +507,8 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
               </>}
               {screen === 'Income' && <Panel title="Income activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setTransactionKind('income')}>Add income</button>}>
                 {account.householdId ? <MonthlyTransactions
-                  key={period.month + scope + transactionRevision}
+                  key={period.month + scope}
+                  revision={transactionRevision}
                   householdId={account.householdId}
                   ownerId={scope === 'Individual' ? account.userId : null}
                   month={period.month}
