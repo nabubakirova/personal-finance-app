@@ -9,6 +9,7 @@ const paths = {
   Search: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6',
   Plus: 'M12 5v14M5 12h14',
   Appearance: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18M12 6a6 6 0 0 1 0 12',
+  Bank: 'M3 9 12 3l9 6ZM5 10v8M10 10v8M14 10v8M19 10v8M3 21h18M3 18h18',
 } as const;
 
 export function Icon({ name }: { name: keyof typeof paths }) {
