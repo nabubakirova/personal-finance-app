@@ -59,8 +59,17 @@ jobs:
         run: |
           docker run -d --name our-finance-api-ci -p 127.0.0.1:8001:8000 our-finance-api:ci
           base_url=http://127.0.0.1:8001
-          response=$(curl -fsS --max-time 5 --retry 10 --retry-connrefused "$base_url/api/v1/health")
-          test "$response" = '{"status":"ok"}'
+          for attempt in {1..15}; do
+            if response=$(curl -fsS --max-time 2 "$base_url/api/v1/health") &&
+                [[ "$response" == '{"status":"ok"}' ]]; then
+              break
+            fi
+            if [[ "$attempt" == 15 ]]; then
+              echo "The API did not become healthy after $attempt attempts." >&2
+              exit 1
+            fi
+            sleep 1
+          done
           status=$(curl -sS --max-time 5 --output /dev/null --write-out '%{http_code}' "$base_url/api/v1/banking/connections")
           test "$status" = 401
       - name: Print container logs on failure
