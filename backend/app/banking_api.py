@@ -1,16 +1,17 @@
 """Authenticated banking endpoints for the web dashboard."""
 
-from datetime import datetime
-from typing import Annotated
+from datetime import date, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg.rows import dict_row
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.auth import require_user
+from app.card_payment_status import load_statuses, verify_payment
 from app.database import connect_database
 from app.plaid_sandbox import PlaidSandboxError
 from app.sync_plaid_transactions import sync_transactions
@@ -96,3 +97,48 @@ def sync_connection(connection_id: UUID, user_id: SignedInUser):
         review_records=sum(counts.get(status, 0) for status in ('review', 'transfer_review', 'unsupported')),
         pending_records=counts.get('pending', 0), ready=result['ready'],
     )
+
+
+class MatchedPaymentStatus(BaseModel):
+    id: UUID
+    revision: str
+    status: Literal['detected', 'verified']
+    can_verify: bool
+
+
+class PendingPayment(BaseModel):
+    id: UUID
+    account_name: str
+    owner_id: UUID
+    amount_cents: int
+    occurred_on: date
+
+
+class PaymentStatuses(BaseModel):
+    matched: list[MatchedPaymentStatus]
+    pending: list[PendingPayment]
+
+
+class PaymentVerification(BaseModel):
+    revision: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+
+@router.get('/households/{household_id}/card-payment-statuses', response_model=PaymentStatuses)
+def list_payment_statuses(household_id: UUID, first_day: date, last_day: date, user_id: SignedInUser):
+    if not 0 <= (last_day - first_day).days <= 31:
+        raise HTTPException(422, 'Select a single reporting month.')
+    try:
+        with connect_database() as database:
+            return load_statuses(database, household_id, user_id, first_day, last_day)
+    except (psycopg.Error, ValueError):
+        raise HTTPException(503, 'Card payment statuses are temporarily unavailable.') from None
+
+
+@router.post('/card-payments/{transfer_id}/verify')
+def verify_card_payment(transfer_id: UUID, body: PaymentVerification, user_id: SignedInUser):
+    try:
+        with connect_database() as database:
+            verify_payment(database, transfer_id, user_id, body.revision)
+    except (psycopg.Error, ValueError):
+        raise HTTPException(503, 'Card payment verification is temporarily unavailable.') from None
+    return {'status': 'verified'}

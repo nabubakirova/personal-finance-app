@@ -4,16 +4,19 @@ All test fixtures and changes are rolled back at the end of each test.
 """
 
 import os
+from datetime import date
 from contextlib import contextmanager
 from uuid import uuid4
 
 import httpx
 import pytest
 from cryptography.fernet import Fernet
+from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from app import sync_plaid_transactions as sync
 from app.bank_transaction_posting import post_connection_records
+from app.card_payment_status import load_statuses, verify_payment
 from app.database import connect_database
 from app.plaid_sync import TransactionChanges
 
@@ -157,6 +160,22 @@ def test_card_payment_match_replay_and_ambiguity(workspace, monkeypatch):
     credit = record(transaction_id='credit', account_id='card', amount=-100,
                     personal_finance_category={'primary': 'TRANSFER_IN'})
     baseline = record(transaction_id='purchase', amount=12.34)
+    member = uuid4()
+    database.execute('insert into auth.users (id) values (%s)', (member,))
+    database.execute("insert into public.profiles (id, display_name) values (%s, 'Other member')", (member,))
+    database.execute(
+        'insert into public.household_members (household_id, profile_id) values (%s, %s)', (household, member),
+    )
+    first_day, last_day = date(2026, 11, 1), date(2026, 11, 30)
+    pending = {**withdrawal, 'transaction_id': 'pending-withdrawal', 'pending': True}
+    monkeypatch.setattr(sync, 'fetch_transaction_changes',
+                        lambda *args: TransactionChanges([pending], [], [], 'pending'))
+    sync.sync_transactions(connection, household, owner)
+    pending_statuses = load_statuses(database, household, owner, first_day, last_day)
+    assert not pending_statuses['matched']
+    assert [row['amount_cents'] for row in pending_statuses['pending']] == [10000]
+    withdrawal['pending_transaction_id'] = pending['transaction_id']
+
     saved_transfer_id = None
     for cursor in ('first', 'replay'):
         monkeypatch.setattr(sync, 'fetch_transaction_changes',
@@ -173,6 +192,32 @@ def test_card_payment_match_replay_and_ambiguity(workspace, monkeypatch):
         saved_transfer_id = transfer_id
         assert expenses == (1, 1234)
         assert result['counts']['payment_matched'] == 2
+        statuses = load_statuses(database, household, owner, first_day, last_day)
+        assert not statuses['pending']
+        [payment] = statuses['matched']
+        assert payment['id'] == transfer_id
+        if cursor == 'first':
+            assert payment['status'] == 'detected' and payment['can_verify']
+            [shared] = load_statuses(database, household, member, first_day, last_day)['matched']
+            assert shared['status'] == 'detected' and not shared['can_verify']
+            with pytest.raises(HTTPException) as denied:
+                verify_payment(database, transfer_id, member, payment['revision'])
+            assert denied.value.status_code == 404
+            verify_payment(database, transfer_id, owner, payment['revision'])
+        else:
+            assert payment['status'] == 'verified' and not payment['can_verify']
+
+    modified = [{**withdrawal, 'amount': 125}, {**credit, 'amount': -125}]
+    monkeypatch.setattr(sync, 'fetch_transaction_changes',
+                        lambda *args: TransactionChanges([], modified, [], 'changed'))
+    sync.sync_transactions(connection, household, owner)
+    [changed] = load_statuses(database, household, owner, first_day, last_day)['matched']
+    assert changed['id'] == saved_transfer_id and changed['status'] == 'detected'
+    with pytest.raises(HTTPException) as stale:
+        verify_payment(database, changed['id'], owner, payment['revision'])
+    assert stale.value.status_code == 409
+
+    credit = modified[1]
     competing_credit = {**credit, 'transaction_id': 'second-credit'}
     monkeypatch.setattr(sync, 'fetch_transaction_changes',
                         lambda *args: TransactionChanges([competing_credit], [], [], 'ambiguous'))
