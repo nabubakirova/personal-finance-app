@@ -18,6 +18,8 @@ def client():
 
 @pytest.mark.parametrize(('method', 'path'), [
     ('GET', '/api/v1/banking/connections'),
+    ('GET', f'/api/v1/banking/households/{uuid4()}/card-payment-statuses?first_day=2026-12-01&last_day=2026-12-31'),
+    ('POST', f'/api/v1/banking/card-payments/{uuid4()}/verify'),
     ('POST', f'/api/v1/banking/connections/{uuid4()}/sync'),
 ])
 def test_banking_requires_login(client, method, path):
