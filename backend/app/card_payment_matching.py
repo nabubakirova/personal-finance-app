@@ -17,8 +17,8 @@ class PaymentLeg:
     posted_on: date
 
 
-def payment_leg(provider_id, account_id, kind, source):
-    if source.get('pending') is True or source.get('iso_currency_code') != 'USD':
+def payment_leg(provider_id, account_id, kind, source, *, pending=False):
+    if (source.get('pending') is True) != pending or source.get('iso_currency_code') != 'USD':
         return None
     try:
         cents = Decimal(str(source['amount'])) * 100
@@ -80,11 +80,18 @@ def reconcile_card_payments(database: psycopg.Connection, connection_id: UUID, h
     matched_ids = []
     for pair, facts in pairs.items():
         if pair in stored:
-            database.execute(
+            changed = database.execute(
                 """update public.account_transfers
                    set source_account_id = %s, destination_account_id = %s, amount_cents = %s, occurred_on = %s
-                   where id = %s""", (*facts, stored[pair]),
-            )
+                   where id = %s and (source_account_id, destination_account_id, amount_cents, occurred_on)
+                       is distinct from (%s, %s, %s, %s)
+                   returning id""", (*facts, stored[pair], *facts),
+            ).fetchone()
+            if changed:
+                database.execute(
+                    'update private.matched_card_payments set verified_at = null where transfer_id = %s',
+                    (changed[0],),
+                )
         else:
             transfer = database.execute(
                 """insert into public.account_transfers
