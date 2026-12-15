@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 from app.bank_encryption import load_bank_cipher
 from app.bank_transaction_posting import detach_transaction, post_connection_records
+from app.card_payment_matching import reconcile_card_payments
 from app.database import connect_database
 from app.plaid_sandbox import PlaidSandboxError, create_sandbox_client
 from app.plaid_sync import fetch_transaction_changes
@@ -110,6 +111,7 @@ def sync_transactions(connection_id: UUID, household_id: UUID, owner_id: UUID) -
         for provider_id in removed_ids | pending_predecessors:
             mark_removed(database, connection_id, household_id, owner_id, provider_id)
         posting = post_connection_records(database, connection_id, household_id, owner_id)
+        reconcile_card_payments(database, connection_id, household_id)
         if changes.next_cursor:
             # Commit the received records and sync position together.
             database.execute(
