@@ -136,3 +136,46 @@ def test_wrong_owner_is_rejected_before_fetch(workspace, monkeypatch):
     monkeypatch.setattr(sync, 'fetch_transaction_changes', unexpected_fetch)
     with pytest.raises(ValueError, match='No saved Sandbox connection'):
         sync.sync_transactions(connection_id, household_id, uuid4())
+
+
+def test_card_payment_match_replay_and_ambiguity(workspace, monkeypatch):
+    database, connection, household, owner, checking = workspace
+    card = uuid4()
+    database.execute(
+        """insert into public.accounts (id, household_id, owner_profile_id, name, kind)
+           values (%s, %s, %s, 'Fictional card', 'credit_card')""",
+        (card, household, owner),
+    )
+    database.execute(
+        """insert into public.bank_account_links
+             (connection_id, provider_account_id, household_id, owner_profile_id, account_id)
+           values (%s, 'card', %s, %s, %s)""",
+        (connection, household, owner, card),
+    )
+    withdrawal = record(transaction_id='withdrawal', amount=100,
+                        personal_finance_category={'primary': 'LOAN_PAYMENTS', 'detailed': 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT'})
+    credit = record(transaction_id='credit', account_id='card', amount=-100,
+                    personal_finance_category={'primary': 'TRANSFER_IN'})
+    baseline = record(transaction_id='purchase', amount=12.34)
+    saved_transfer_id = None
+    for cursor in ('first', 'replay'):
+        monkeypatch.setattr(sync, 'fetch_transaction_changes',
+                            lambda *args: TransactionChanges([baseline, withdrawal, credit], [], [], cursor))
+        result = sync.sync_transactions(connection, household, owner)
+        transfers = database.execute(
+            '''select id, source_account_id, destination_account_id, amount_cents
+               from public.account_transfers where household_id = %s''', (household,),
+        ).fetchall()
+        expenses = database.execute("select count(*), sum(amount_cents) from public.transactions where household_id=%s and kind='expense'", (household,)).fetchone()
+        [(transfer_id, source_account, destination_account, amount_cents)] = transfers
+        assert (source_account, destination_account, amount_cents) == (checking, card, 10000)
+        assert saved_transfer_id is None or transfer_id == saved_transfer_id
+        saved_transfer_id = transfer_id
+        assert expenses == (1, 1234)
+        assert result['counts']['payment_matched'] == 2
+    competing_credit = {**credit, 'transaction_id': 'second-credit'}
+    monkeypatch.setattr(sync, 'fetch_transaction_changes',
+                        lambda *args: TransactionChanges([competing_credit], [], [], 'ambiguous'))
+    result = sync.sync_transactions(connection, household, owner)
+    assert result['counts']['transfer_review'] == 3
+    assert database.execute('select count(*) from public.account_transfers where household_id=%s', (household,)).fetchone()[0] == 0
