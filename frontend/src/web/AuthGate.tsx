@@ -52,7 +52,7 @@ function SignIn({ client }: { client: SupabaseClient }) {
 
   return (
     <AuthCard title="Sign in">
-      <p>Use one of the accounts you created in Supabase Studio.</p>
+      <p>Sign in with your Our Finance account.</p>
       <form className="expense-form auth-form" onSubmit={submit}>
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
