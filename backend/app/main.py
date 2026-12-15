@@ -15,7 +15,7 @@ from app.simplefin_api import router as simplefin_router
 load_dotenv(Path(__file__).resolve().parents[1] / '.env')
 
 # Create the API app. Its title and version appear in the API documentation.
- app = FastAPI(
+app = FastAPI(
     title="Our Finance API",
     version="0.1.0",
     description="API for Our Finance household banking connections.",
