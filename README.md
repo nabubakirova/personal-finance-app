@@ -1,50 +1,115 @@
 # Our Finance
 
-Our Finance is a personal finance tracker for two people who want to manage their individual finances and see a shared household picture.
+Our Finance is a household budgeting app for two people. Each person can record income and expenses, categorize spending, and see how their activity contributes to a shared household budget.
 
-## First milestone
+**Stack:** Expo and TypeScript · FastAPI and Python · Supabase Auth and PostgreSQL · Docker · GitHub Actions · Render
 
-Use two test logins to create a household, add sample cards, enter income and expenses, and view a dashboard on MacBook and iPhone. Develop with simulated data and local tools. Keep account credentials, card numbers, API secrets, and real financial records out of Git.
+## Live demo
 
-The first five phases cover local setup, UI design, PostgreSQL and authentication, manual finance tracking, and reporting. Automatic bank imports and credit-card payment detection are final V1 requirements. Plaid and SimpleFIN integrations will run through the backend. Accounts and transactions will have owners, household sharing will follow permissions, and reports will avoid counting transfers and card payments as expenses twice.
+[Open the hosted dashboard](https://personal-finance-app-vafv.onrender.com/) · [API health check](https://our-finance-demo-api.onrender.com/api/v1/health)
 
-## Project structure
+The dashboard requires a demo login. The screenshot shows December 2026 for a fictional household.
 
-| Directory | Purpose |
-| --- | --- |
-| `frontend/` | Expo and TypeScript app for iOS, Android, and web |
-| `backend/app/` | FastAPI service with versioned routes under `/api/v1` |
-| `backend/tests/` | API tests using pytest |
+<img src="docs/images/hosted-demo.png" alt="Our Finance demo dashboard showing December income, expenses, and net activity" width="520">
 
-## Local development
+## What the app does
 
-Use Node.js 24 and Python 3.14. If you installed Node with Homebrew as `node@24`, run this in the terminal where you start Expo.
+- **Household and individual views** show monthly cash flow, spending by category and merchant, and yearly trends.
+- **Transaction and transfer forms** record income, expenses, and transfers. Transfers appear in their own activity list and stay out of income and expense totals.
+- **Budgets and savings goals** track limits and progress for individuals and the household.
+- **Banking demo integrations** import fictional Plaid Sandbox transactions and support account linking, synchronization, and transaction review for the official SimpleFIN demo.
 
-```sh
-export PATH="$(brew --prefix node@24)/bin:$PATH"
+## Architecture
+
+```mermaid
+flowchart LR
+  Web["Expo web dashboard"] -->|"Sign-in and household data"| Supabase["Supabase Auth and PostgreSQL"]
+  Web -->|"Authenticated banking requests"| API["FastAPI in Docker"]
+  API -->|"Verify sessions and store imports"| Supabase
+  API -->|"Fictional bank feeds"| Providers["Plaid Sandbox and SimpleFIN demo"]
 ```
 
-From the repository root, start the API in one terminal.
+The browser uses a Supabase publishable key and the signed-in user's session. PostgreSQL row-level security limits access by household, and transaction updates require account ownership. FastAPI verifies the user's Supabase session for banking requests. Provider credentials are encrypted and stored server-side.
+
+## Delivery and verification
+
+| What was verified | Result |
+| --- | --- |
+| **CI on pushes and pull requests** | GitHub Actions ran the offline backend tests, TypeScript checks, web build, and Docker smoke test. The Docker job waits for API readiness and checks that unauthenticated banking requests return HTTP 401. |
+| **Local integration** | A fresh Supabase stack applied 21 migrations. Two fictional users signed in, saved their own expenses, and saw shared totals. Duplicate submissions produced one row, and transfers left those totals unchanged. |
+| **Plaid Sandbox** | The local demo linked 10 fictional accounts and displayed 30 imported expenses. A repeat sync added 0 and updated 0 transactions. |
+| **Hosted deployment** | The Docker API passed its HTTPS health check on Render. The hosted dashboard displayed the seeded December household totals after sign-in. The API accepted the dashboard origin in a CORS preflight check. |
+
+## Run locally
+
+Use **Node.js 24**, **Python 3.14**, and **Docker Desktop**. From the repository root:
 
 ```sh
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements-dev.txt
-python -m uvicorn app.main:app --reload
+python3.14 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+cd ..
+
+bash backend/scripts/run-demo-household.sh
 ```
 
-Open `http://127.0.0.1:8000/docs` for interactive API docs. `GET /api/v1/health` returns `{"status":"ok"}`. From `backend/`, run `python -m pytest` with the virtual environment active.
+The launcher creates an isolated Supabase stack, applies the migrations, and seeds two fictional users and four transactions. It runs the API smoke test and prints the path to the private demo login file.
 
-In another terminal, start the web app from the repository root.
+To open the dashboard, use the demo project's API URL and publishable key for `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Set them in the terminal before running Expo. The demo API URL is `http://127.0.0.1:56321`.
 
 ```sh
 cd frontend
 npm ci
-npm run web
+EXPO_NO_DOTENV=1 npm run web
 ```
 
-## Phase 6 banking: current status
+Sign in with one of the demo users and select **December 2026**. The banking panel also requires the FastAPI service. See `backend/.env.example` for server settings. Keep server credentials out of the Expo environment.
+
+<details>
+<summary>Backend container and offline tests</summary>
+
+From the repository root, build and run the API container:
+
+```sh
+docker build -t our-finance-api:local backend
+docker run --rm -p 127.0.0.1:8001:8000 our-finance-api:local
+```
+
+In another terminal, check that the API responds:
+
+```sh
+curl -fsS http://127.0.0.1:8001/api/v1/health
+```
+
+To run the backend tests without a database or provider credentials:
+
+```sh
+cd backend
+PYTHON_DOTENV_DISABLED=1 RUN_BANK_DB_TESTS=0 RUN_SIMPLEFIN_LIVE_TESTS=0 \
+  .venv/bin/python -m pytest -q --tb=short
+```
+
+</details>
+
+## Project structure
+
+| Path | Purpose |
+| --- | --- |
+| `frontend/` | Expo web dashboard and native prototype |
+| `backend/app/` | FastAPI service, provider integration, and transaction posting |
+| `backend/tests/` | API, import, and transaction rules tests |
+| `backend/scripts/` | Isolated demo setup and smoke test |
+| `supabase/migrations/` | PostgreSQL schema and access policies |
+| `.github/workflows/ci.yml` | Backend, frontend, and container checks |
+
+## Roadmap
+
+Upcoming work includes credit-card payment matching and statuses, persistent investment holdings, and deployment monitoring and automation. Cards and Investments currently display sample data.
+
+<details>
+<summary>Banking implementation notes and optional integration tests</summary>
+
+### Phase 6 banking notes
 
 Banking development uses fictional accounts. Plaid Sandbox can save encrypted
 credentials, import supported USD accounts, synchronize source transactions, and
@@ -71,7 +136,7 @@ data. The review panel shows up to 100 recent records, including already classif
 ones. Demo sync uses the latest 90-day period represented in the sample data, which
 may contain older dates. This is not a production sync scheduling strategy.
 
-### Commands and checks
+#### Commands and checks
 
 Run these from `backend/`, with the virtual environment active.
 
@@ -141,7 +206,7 @@ records, approved one purchase and repeated the sync with no duplicate report ro
 Its local household, accounts and transactions were rolled back afterward. Browser
 visual checks remain manual because Chrome control was not approved in this session.
 
-### Provider comparison — November 20, 2026
+#### Provider comparison — November 20, 2026
 
 | Observation | Plaid Sandbox | SimpleFIN official demo |
 | --- | --- | --- |
@@ -167,4 +232,4 @@ References: [SimpleFIN developer guide](https://beta-bridge.simplefin.org/info/d
 and [SimpleFIN protocol](https://www.simplefin.org/protocol.html). The guide describes
 daily updates, a limit of 90 days per request, and overlapping date windows.
 
-
+</details>
