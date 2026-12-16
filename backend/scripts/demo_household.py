@@ -112,7 +112,17 @@ def smoke(database, key, credentials, household, accounts, category, savings):
     retry_headers = {'Prefer': 'resolution=ignore-duplicates,return=minimal'}
     try:
         with sign_in(key, credentials['Avery']) as avery, sign_in(key, credentials['Jordan']) as jordan:
-            baseline = totals(avery, household)
+            expected = {}
+            for name, client in zip(PEOPLE, (avery, jordan), strict=True):
+                income, expenses = totals(client, household)
+                expected[name] = (income, expenses + 500)
+
+            for name, client in zip(PEOPLE, (avery, jordan), strict=True):
+                other_name = next(person for person in PEOPLE if person != name)
+                for table, filters in [('accounts', {'id': f'eq.{accounts[other_name]}'}),
+                                       ('transactions', {'account_id': f'eq.{accounts[other_name]}'})]:
+                    hidden = request(client, 'GET', f'/rest/v1/{table}', 200, params=filters)
+                    check(hidden == [], f'{name} could read another member’s {table}.')
             for name, client in zip(PEOPLE, (avery, jordan), strict=True):
                 households = request(client, 'GET', '/rest/v1/households', 200, params={'select': 'id'})
                 check(households == [{'id': household}], f'{name} cannot see the demo household.')
@@ -131,16 +141,19 @@ def smoke(database, key, credentials, household, accounts, category, savings):
                       f'{name} could not categorize their expense.')
                 request(client, 'PATCH', selector, 403, json={'amount_cents': 999})
                 request(other, 'POST', '/rest/v1/transactions', 403, json={**expense, 'id': str(uuid4())})
-            expected = (baseline[0], baseline[1] + 1000)
-            check(totals(avery, household) == totals(jordan, household) == expected,
-                  'Household totals are inconsistent or a retried expense was duplicated.')
+            for name, client in zip(PEOPLE, (avery, jordan), strict=True):
+                check(totals(client, household) == expected[name],
+                      f'{name} has incorrect totals after saving and retrying an expense.')
             transfer = dict(id=transfer_id, household_id=household, source_account_id=accounts['Avery'],
                             destination_account_id=savings, amount_cents=2500, occurred_on=f'{DEMO_MONTH}-06')
             request(avery, 'POST', '/rest/v1/account_transfers?on_conflict=id', 201, json=transfer, headers=retry_headers)
-            visible = request(jordan, 'GET', f'/rest/v1/account_transfers?id=eq.{transfer_id}', 200)
-            check(len(visible) == 1, 'The other household member could not see the transfer.')
-            check(totals(avery, household) == totals(jordan, household) == expected,
-                  'The transfer changed income or expense totals.')
+            request(avery, 'POST', '/rest/v1/account_transfers?on_conflict=id', 403,
+                    json={**transfer, 'destination_account_id': accounts['Jordan']}, headers=retry_headers)
+            own_transfer = request(avery, 'GET', f'/rest/v1/account_transfers?id=eq.{transfer_id}', 200)
+            hidden_transfer = request(jordan, 'GET', f'/rest/v1/account_transfers?id=eq.{transfer_id}', 200)
+            check(len(own_transfer) == 1 and hidden_transfer == [], 'Transfer visibility did not follow account ownership.')
+            for name, client in zip(PEOPLE, (avery, jordan), strict=True):
+                check(totals(client, household) == expected[name], f'The transfer changed {name}’s totals.')
     finally:
         with database.transaction():
             database.execute('delete from account_transfers where id = %s', (transfer_id,))
@@ -174,7 +187,7 @@ def main():
         household, accounts, category, savings = seed(database, admin, credentials)
         smoke(database, key, credentials, household, accounts, category, savings)
     print('Seeded two demo users and four fictional transactions for December 2026.')
-    print('Passed: sign-in, owner-only writes, categorization, retry deduplication, shared totals, and transfer exclusion.')
+    print('Passed: sign-in, owner-only writes, categorization, retry deduplication, private totals, and transfer isolation.')
 
 
 if __name__ == '__main__':

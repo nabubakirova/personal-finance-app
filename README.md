@@ -1,6 +1,6 @@
 # Our Finance
 
-Our Finance is a household budgeting app for two people. Each person can record income and expenses, categorize spending, and see how their activity contributes to a shared household budget.
+Our Finance is a personal budgeting app. Each signed-in person can track income, expenses, transfers, budgets, and savings in a private dashboard.
 
 **Stack:** Expo and TypeScript · FastAPI and Python · Supabase Auth and PostgreSQL · Docker · GitHub Actions · Render
 
@@ -8,37 +8,37 @@ Our Finance is a household budgeting app for two people. Each person can record 
 
 [Open the hosted dashboard](https://personal-finance-app-vafv.onrender.com/) · [API health check](https://our-finance-demo-api.onrender.com/api/v1/health)
 
-The dashboard requires a demo login. The screenshot shows December 2026 for a fictional household.
+The dashboard requires a demo login. The screenshot shows an earlier version with fictional data.
 
 <img src="docs/images/hosted-demo.png" alt="Our Finance demo dashboard showing December income, expenses, and net activity" width="520">
 
 ## What the app does
 
-- **Household and individual views** show monthly cash flow, spending by category and merchant, and yearly trends.
+- **Private dashboards** show monthly cash flow, spending by category and merchant, and yearly trends.
 - **Transaction and transfer forms** record income, expenses, and transfers. Transfers appear in their own activity list and stay out of income and expense totals.
-- **Budgets and savings goals** track limits and progress for individuals and the household.
+- **Budgets and savings goals** track each person’s own limits and progress.
 - **Banking demo integrations** import fictional Plaid Sandbox transactions and support account linking, synchronization, and transaction review for the official SimpleFIN demo.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Web["Expo web dashboard"] -->|"Sign-in and household data"| Supabase["Supabase Auth and PostgreSQL"]
+  Web["Expo web dashboard"] -->|"Sign-in and personal data"| Supabase["Supabase Auth and PostgreSQL"]
   Web -->|"Authenticated banking requests"| API["FastAPI in Docker"]
   API -->|"Verify sessions and store imports"| Supabase
   API -->|"Fictional bank feeds"| Providers["Plaid Sandbox and SimpleFIN demo"]
 ```
 
-The browser uses a Supabase publishable key and the signed-in user's session. PostgreSQL row-level security limits access by household, and transaction updates require account ownership. FastAPI verifies the user's Supabase session for banking requests. Provider credentials are encrypted and stored server-side.
+The browser uses a Supabase publishable key and the signed-in user's session. PostgreSQL row-level security limits account and transaction access to the owner. FastAPI verifies the user's Supabase session for banking requests. Provider credentials are encrypted and stored server-side.
 
 ## Delivery and verification
 
 | What was verified | Result |
 | --- | --- |
 | **CI on pushes and pull requests** | GitHub Actions ran the offline backend tests, TypeScript checks, web build, and Docker smoke test. The Docker job waits for API readiness and checks that unauthenticated banking requests return HTTP 401. |
-| **Local integration** | A fresh Supabase stack applied 21 migrations. Two fictional users signed in, saved their own expenses, and saw shared totals. Duplicate submissions produced one row, and transfers left those totals unchanged. |
+| **Local integration** | Two fictional users signed in, saved their own expenses, and had separate accounts, transactions, and totals. Duplicate submissions produced one row, and transfers left those totals unchanged. |
 | **Plaid Sandbox** | The local demo linked 10 fictional accounts and displayed 30 imported expenses. A repeat sync added 0 and updated 0 transactions. |
-| **Hosted deployment** | The Docker API passed its HTTPS health check on Render. The hosted dashboard displayed the seeded December household totals after sign-in. The API accepted the dashboard origin in a CORS preflight check. |
+| **Hosted deployment** | The Docker API passed its HTTPS health check on Render. The hosted dashboard displayed seeded December totals after sign-in. The API accepted the dashboard origin in a CORS preflight check. |
 
 ## Run locally
 
