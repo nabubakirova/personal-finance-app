@@ -7,7 +7,7 @@ import httpx
 import psycopg
 from cryptography.fernet import Fernet, InvalidToken
 
-from app.bank_accounts import BankAccount, normalize_plaid_account
+from app.bank_accounts import BankAccount, normalize_plaid_account, save_card_snapshot
 from app.bank_encryption import load_bank_cipher
 from app.database import connect_database
 from app.plaid_sandbox import PlaidSandboxError, create_sandbox_client, plaid_post
@@ -99,12 +99,8 @@ def save_accounts(connection_id: UUID, household_id: UUID, owner_id: UUID, accou
                     (connection_id, account.provider_id, household_id, owner_id, account_id),
                 )
                 created_count += 1
-            if account.kind == 'credit_card' and account.last_four:
-                database.execute(
-                    '''insert into public.credit_cards (account_id, last_four) values (%s, %s)
-                       on conflict (account_id) do update set last_four = excluded.last_four''',
-                    (account_id, account.last_four),
-                )
+            if account.kind == 'credit_card':
+                save_card_snapshot(database, account_id, account)
     return created_count, updated_count
 
 

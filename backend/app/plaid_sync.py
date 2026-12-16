@@ -1,6 +1,6 @@
 """Fetch a complete set of Plaid transaction changes before saving a sync cursor."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -14,6 +14,7 @@ class TransactionChanges:
     modified: list[dict[str, Any]]
     removed: list[dict[str, Any]]
     next_cursor: str
+    accounts: list[dict[str, Any]] = field(default_factory=list)
 
 
 def fetch_transaction_changes(client: httpx.Client, access_token: str, starting_cursor: str) -> TransactionChanges:
@@ -22,6 +23,7 @@ def fetch_transaction_changes(client: httpx.Client, access_token: str, starting_
         added = []
         modified = []
         removed = []
+        accounts = {}
         try:
             for _ in range(100):
                 data = plaid_post(client, '/transactions/sync', {
@@ -30,6 +32,11 @@ def fetch_transaction_changes(client: httpx.Client, access_token: str, starting_
                 for field in ('added', 'modified', 'removed'):
                     if not isinstance(data.get(field), list) or not all(isinstance(row, dict) for row in data[field]):
                         raise ValueError('Plaid returned an invalid transaction change list.')
+                page_accounts = data.get('accounts', [])
+                if isinstance(page_accounts, list):
+                    for account in page_accounts:
+                        if isinstance(account, dict) and isinstance(account.get('account_id'), str):
+                            accounts[account['account_id']] = account
                 next_cursor = data.get('next_cursor')
                 if not isinstance(next_cursor, str) or not isinstance(data.get('has_more'), bool):
                     raise ValueError('Plaid returned an invalid sync position.')
@@ -39,7 +46,7 @@ def fetch_transaction_changes(client: httpx.Client, access_token: str, starting_
                 if not data['has_more']:
                     if not next_cursor and (added or modified or removed or starting_cursor):
                         raise ValueError('Plaid returned changes without a usable sync position.')
-                    return TransactionChanges(added, modified, removed, next_cursor)
+                    return TransactionChanges(added, modified, removed, next_cursor, list(accounts.values()))
                 if not next_cursor or next_cursor == cursor:
                     raise ValueError('Plaid transaction pagination did not advance.')
                 cursor = next_cursor

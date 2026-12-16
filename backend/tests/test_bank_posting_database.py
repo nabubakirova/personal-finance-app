@@ -226,3 +226,21 @@ def test_card_payment_match_replay_and_ambiguity(workspace, monkeypatch):
     result = sync.sync_transactions(connection, household, owner)
     assert result['counts']['transfer_review'] == 3
     assert database.execute('select count(*) from public.account_transfers where household_id=%s', (household,)).fetchone()[0] == 0
+
+
+def test_plaid_sync_updates_linked_card_snapshot(workspace, monkeypatch):
+    database, connection, household, owner, account_id = workspace
+    database.execute("update public.accounts set kind = 'credit_card' where id = %s", (account_id,))
+    card = {'type': 'credit', 'account_id': 'provider-account', 'name': 'Sandbox card', 'mask': '1234',
+            'balances': {'iso_currency_code': 'USD', 'current': 246.80}}
+    for balance, expected in [(246.80, 24680), (None, None), (0, 0)]:
+        card['balances']['current'] = balance
+        monkeypatch.setattr(sync, 'fetch_transaction_changes',
+                            lambda *args: TransactionChanges([], [], [], 'cursor', [card]))
+        sync.sync_transactions(connection, household, owner)
+        cents, last_four, synced_at = database.execute(
+            'select current_balance_cents, last_four, balance_synced_at from public.credit_cards where account_id = %s',
+            (account_id,),
+        ).fetchone()
+        assert cents == expected
+        assert last_four == '1234' and synced_at is not None
