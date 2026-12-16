@@ -8,6 +8,7 @@ import psycopg
 from cryptography.fernet import InvalidToken
 from psycopg.types.json import Jsonb
 
+from app.bank_accounts import normalize_plaid_account, save_card_snapshot
 from app.bank_encryption import load_bank_cipher
 from app.bank_transaction_posting import detach_transaction, post_connection_records
 from app.card_payment_matching import reconcile_card_payments
@@ -70,6 +71,13 @@ def sync_transactions(connection_id: UUID, household_id: UUID, owner_id: UUID) -
                where connection_id = %s and household_id = %s and owner_profile_id = %s''',
             (connection_id, household_id, owner_id),
         ).fetchall())
+        for raw_account in changes.accounts:
+            account_id = account_links.get(raw_account['account_id'])
+            if account_id is None or raw_account.get('type') != 'credit':
+                continue
+            account = normalize_plaid_account(raw_account)
+            if account is not None:
+                save_card_snapshot(database, account_id, account)
         pending_predecessors = set()
         for record in changes.added + changes.modified:
             provider_id = required_identifier(record, 'transaction_id')
