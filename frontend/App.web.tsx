@@ -14,8 +14,9 @@ import { YearlyTrends } from './src/web/YearlyTrends';
 import { Icon } from './src/web/Icon';
 import { ExpenseCategoryForm } from './src/web/ExpenseCategoryForm';
 import { MerchantMark } from './src/web/MerchantMark';
+import { PaymentCards } from './src/web/PaymentCards';
 import { BankConnections } from './src/web/BankConnections';
-import { budgets, investments, money, paymentCards, people, periods, roundedMoney } from './src/web/sample';
+import { budgets, investments, money, people, periods } from './src/web/sample';
 import type { Person, Transaction } from './src/web/sample';
 import './src/web/dashboard.css';
 
@@ -289,19 +290,6 @@ function OverviewActivity({ rows, period, person, householdId, ownerId, revision
   </>;
 }
 
-function Cards({ person }: { person: Person }) {
-  const visible = paymentCards.filter((card) => card.person === person);
-  return <div className="card-web-list multi">{visible.map((card) => <div key={card.last} className="card-item">
-    <div className="card-visual" style={visualVars(people[card.person].color)}>
-      <div><strong>{card.name}</strong><Avatar person={card.person} /></div>
-      <span className="card-chip" aria-hidden>▤</span>
-      <div><span>•••• {card.last}</span><strong>VISA</strong></div>
-    </div>
-    <div className="limit-text"><span>Spending limit</span><strong>{money(card.spent)} / {roundedMoney(card.limit)}</strong></div>
-    <Progress value={card.spent / card.limit * 100} color={people[card.person].color} />
-  </div>)}</div>;
-}
-
 export default function App() {
   const [appearanceChoice, setAppearanceChoice] = useState<Appearance>(() => {
     try {
@@ -481,7 +469,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
                 <Panel title="Savings goals" action={<button type="button" className="text-btn" onClick={() => navigate('Goals')}>View goals →</button>}>
                   {account.householdId ? <SavingsGoals key={account.householdId} householdId={account.householdId} ownerId={account.userId} /> : <p>Your workspace needs to be set up before you can create savings goals.</p>}
                 </Panel>
-                <Panel title="Sample payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}><Cards person={person} /></Panel>
+                <Panel title="Payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}>{account.householdId ? <PaymentCards householdId={account.householdId} userId={account.userId} revision={transactionRevision} /> : <p>Your workspace needs to be set up before you can view cards.</p>}</Panel>
               </div>}
               {screen === 'Expenses' && <>
                 <Panel title="Expense activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setTransactionKind('expense')}>Add expense</button>}>
@@ -515,7 +503,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
                   <DatabaseTransactions rows={rows} short={period.short} />
                 </>}</MonthlyTransactions> : <Empty title="No household">Your workspace needs to be set up before you can record income.</Empty>}
               </Panel>}
-              {screen === 'Cards' && <Panel title="Sample payment cards"><Cards person={person} /></Panel>}
+              {screen === 'Cards' && <Panel title="Payment cards">{account.householdId ? <PaymentCards householdId={account.householdId} userId={account.userId} revision={transactionRevision} /> : <p>Your workspace needs to be set up before you can view cards.</p>}</Panel>}
               {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
                 key={account.householdId + period.month}
                 householdId={account.householdId}
