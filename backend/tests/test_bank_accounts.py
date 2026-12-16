@@ -47,3 +47,11 @@ def test_invalid_card_masks_are_not_used_as_last_four(mask):
 def test_invalid_provider_records_fail_before_saving(changes):
     with pytest.raises(ValueError, match='valid ID or name'):
         normalize_plaid_account(account_data(**changes))
+
+
+@pytest.mark.parametrize(('current', 'expected'), [(0, 0), (-3.45, -345), (12.34, 1234), (None, None), (12.345, None)])
+def test_card_balance_is_saved_as_signed_whole_cents(current, expected):
+    normalized = normalize_plaid_account(account_data(
+        type='credit', mask=None, balances={'iso_currency_code': 'USD', 'current': current},
+    ))
+    assert normalized.current_balance_cents == expected
