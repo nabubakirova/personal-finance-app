@@ -363,6 +363,10 @@ html[data-theme='day'] .primary-action { color: #FFFFFF !important; }
 .limit-text strong { color: var(--text); font-size: 12px; }
 .investment-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: center; border-top: 1px solid var(--line); padding: 12px 0; }
 .investment-list li > div { display: grid; gap: 4px; }
+.payment-card-list li { grid-template-columns: minmax(0, 1fr) auto; }
+.card-due-date { grid-column: 1 / -1; justify-items: start; }
+.card-due-date .text-btn { padding-left: 0; }
+.card-due-date-actions { display: flex; align-items: center; gap: 12px; }
 .empty { padding: 24px 8px; text-align: center; display: grid; justify-items: center; gap: 5px; color: var(--muted); }
 .empty > span { color: var(--lavender); font-size: 24px; }
 .empty strong { color: var(--text); }
