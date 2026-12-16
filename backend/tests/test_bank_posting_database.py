@@ -173,6 +173,7 @@ def test_card_payment_match_replay_and_ambiguity(workspace, monkeypatch):
     sync.sync_transactions(connection, household, owner)
     pending_statuses = load_statuses(database, household, owner, first_day, last_day)
     assert not pending_statuses['matched']
+    assert not load_statuses(database, household, member, first_day, last_day)['pending']
     assert [row['amount_cents'] for row in pending_statuses['pending']] == [10000]
     withdrawal['pending_transaction_id'] = pending['transaction_id']
 
@@ -198,8 +199,9 @@ def test_card_payment_match_replay_and_ambiguity(workspace, monkeypatch):
         assert payment['id'] == transfer_id
         if cursor == 'first':
             assert payment['status'] == 'detected' and payment['can_verify']
-            [shared] = load_statuses(database, household, member, first_day, last_day)['matched']
-            assert shared['status'] == 'detected' and not shared['can_verify']
+            assert load_statuses(database, household, member, first_day, last_day) == {
+                'matched': [], 'pending': [],
+            }
             with pytest.raises(HTTPException) as denied:
                 verify_payment(database, transfer_id, member, payment['revision'])
             assert denied.value.status_code == 404
