@@ -23,7 +23,6 @@ const navigation = [
   ['Overview', '⌂'], ['Expenses', '↗'], ['Cards', '▤'], ['Income', '↙'], ['Investments', '⌁'], ['Goals', '◎'],
 ] as const;
 type Screen = typeof navigation[number][0];
-type Scope = 'Household' | 'Individual';
 type Appearance = 'system' | 'light' | 'dark';
 type SavedExpense = Transaction & { month: string };
 const mobileTabs = navigation.filter(([name]) => name !== 'Income' && name !== 'Investments');
@@ -290,8 +289,8 @@ function OverviewActivity({ rows, period, person, householdId, ownerId, revision
   </>;
 }
 
-function Cards({ scope, person }: { scope: Scope; person: Person }) {
-  const visible = paymentCards.filter((card) => scope === 'Household' || card.person === person);
+function Cards({ person }: { person: Person }) {
+  const visible = paymentCards.filter((card) => card.person === person);
   return <div className="card-web-list multi">{visible.map((card) => <div key={card.last} className="card-item">
     <div className="card-visual" style={visualVars(people[card.person].color)}>
       <div><strong>{card.name}</strong><Avatar person={card.person} /></div>
@@ -335,7 +334,6 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
   const person: Person = account.displayName === 'Partner' ? 'Partner' : 'You';
   const expenseKey = `our-finance-expenses-v2:${account.userId}`;
   const [screen, setScreen] = useState<Screen>('Overview');
-  const [scope, setScope] = useState<Scope>(account.household ? 'Household' : 'Individual');
   const [month, setMonth] = useState(1);
   const [collapsed, setCollapsed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -356,7 +354,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
   const main = useRef<HTMLElement>(null);
   const period = periods[month];
   const localItems = savedExpenses.filter((item) => item.month === period.name);
-  const items = [...localItems, ...period.transactions].filter((item) => scope === 'Household' || item.person === person).sort((a, b) => b.day - a.day);
+  const items = [...localItems].sort((a, b) => b.day - a.day);
   const search = query.trim().toLowerCase();
   const searchPages = navigation.filter(([name]) => name.toLowerCase().includes(search));
   const searchItems = search ? items.filter((item) => `${item.merchant} ${item.category} ${item.person}`.toLowerCase().includes(search)).slice(0, 5) : [];
@@ -438,7 +436,6 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
               <p>Automatic follows your device’s appearance.</p>
             </> : popover === 'profile' ? <>
               <h2>{account.displayName}</h2>
-              <p className="account-household">{account.household ?? 'No household yet'}</p>
               {signOutError && <p role="alert">{signOutError}</p>}
               <button className="account-signout" type="button" disabled={signingOut} onClick={async () => {
                 setSigningOut(true);
@@ -452,87 +449,86 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
         <main ref={main} className={`dashboard-main ${screen === 'Overview' ? 'overview-view' : ''}`}>
           <div className="page-head"><div>
             {screen === 'Overview' ? <>
-              <h1>{scope === 'Household' ? account.household : 'Your view'}</h1>
+              <h1>{account.displayName}’s dashboard</h1>
               <p className="eyebrow">Overview</p>
-            </> : <><p className="eyebrow">Sample workspace</p><h1>{screen}</h1></>}
+            </> : <h1>{screen}</h1>}
           </div>
             <div className="page-actions">
-              {account.household && <div className="scope" aria-label="Finance view">{(['Household', 'Individual'] as const).map((name) => <button type="button" key={name} aria-pressed={scope === name} onClick={() => setScope(name)}>{name}</button>)}</div>}
               {account.householdId && <button type="button" className="primary-action" onClick={() => transactionDialog.current?.showModal()} aria-haspopup="dialog"><Icon name="Plus" />Add transaction</button>}
             </div>
           </div>
           {loading ? <div className="skeleton-layout" aria-busy="true" aria-label="Loading dashboard"><div /><div /><div /></div> : (
             <>
               {screen === 'Overview' && (account.householdId ? <MonthlyTransactions
-                key={period.month + scope}
+                key={period.month}
                 revision={transactionRevision}
                 householdId={account.householdId}
-                ownerId={scope === 'Individual' ? account.userId : null}
+                ownerId={account.userId}
                 month={period.month}
                 days={period.days}
-              >{(rows) => <OverviewActivity rows={rows} period={period} person={person} householdId={account.householdId!} ownerId={scope === 'Individual' ? account.userId : null} revision={transactionRevision} onSeeExpenses={() => navigate('Expenses')} onUncategorized={() => { navigate('Expenses'); setUncategorizedOnly(true); }} />}
-              </MonthlyTransactions> : <Panel title="Monthly activity"><Empty title="No household">Join a household to see its transactions.</Empty></Panel>)}
+              >{(rows) => <OverviewActivity rows={rows} period={period} person={person} householdId={account.householdId!} ownerId={account.userId} revision={transactionRevision} onSeeExpenses={() => navigate('Expenses')} onUncategorized={() => { navigate('Expenses'); setUncategorizedOnly(true); }} />}
+              </MonthlyTransactions> : <Panel title="Monthly activity"><Empty title="No household">Your workspace needs to be set up before you can record transactions.</Empty></Panel>)}
               {screen === 'Overview' && account.householdId && <Panel title="Your bank connections">
                 <BankConnections key={account.householdId + account.userId} householdId={account.householdId} userId={account.userId}
                   onSynced={() => setTransactionRevision((value) => value + 1)} />
               </Panel>}
               {screen === 'Overview' && account.householdId && <Panel title="Monthly and yearly trends">
-                <YearlyTrends key={account.householdId + scope + period.month.slice(0, 4)} revision={transactionRevision}
-                  householdId={account.householdId} ownerId={scope === 'Individual' ? account.userId : null}
+                <YearlyTrends key={account.householdId + period.month.slice(0, 4)} revision={transactionRevision}
+                  householdId={account.householdId} ownerId={account.userId}
                   initialYear={Number(period.month.slice(0, 4))} />
               </Panel>}
               {screen === 'Overview' && <div className="dashboard-grid equal">
                 <Panel title="Savings goals" action={<button type="button" className="text-btn" onClick={() => navigate('Goals')}>View goals →</button>}>
-                  {account.householdId ? <SavingsGoals key={account.householdId + scope} householdId={account.householdId} ownerId={scope === 'Individual' ? account.userId : null} /> : <p>Join a household to create savings goals.</p>}
+                  {account.householdId ? <SavingsGoals key={account.householdId} householdId={account.householdId} ownerId={account.userId} /> : <p>Your workspace needs to be set up before you can create savings goals.</p>}
                 </Panel>
-                <Panel title="Sample payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}><Cards scope={scope} person={person} /></Panel>
+                <Panel title="Sample payment cards" action={<button type="button" className="text-btn" onClick={() => navigate('Cards')}>View cards →</button>}><Cards person={person} /></Panel>
               </div>}
               {screen === 'Expenses' && <>
                 <Panel title="Expense activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setTransactionKind('expense')}>Add expense</button>}>
                   {account.householdId ? <MonthlyTransactions
-                    key={period.month + scope}
+                    key={period.month}
                     revision={transactionRevision}
                     householdId={account.householdId}
-                    ownerId={scope === 'Individual' ? account.userId : null}
+                    ownerId={account.userId}
                     month={period.month}
                     days={period.days}
                     kind="expense"
-                  >{(rows) => <FilteredExpenses rows={rows} short={period.short} uncategorized={uncategorizedOnly} onUncategorizedChange={setUncategorizedOnly} householdId={account.householdId!} userId={account.userId} onSaved={() => { setTransactionRevision((value) => value + 1); setAnnouncement('Category updated.'); }} />}</MonthlyTransactions> : <Empty title="No household">Join a household to see its expenses.</Empty>}
+                  >{(rows) => <FilteredExpenses rows={rows} short={period.short} uncategorized={uncategorizedOnly} onUncategorizedChange={setUncategorizedOnly} householdId={account.householdId!} userId={account.userId} onSaved={() => { setTransactionRevision((value) => value + 1); setAnnouncement('Category updated.'); }} />}</MonthlyTransactions> : <Empty title="No household">Your workspace needs to be set up before you can record expenses.</Empty>}
                 </Panel>
-                {localItems.some((item) => scope === 'Household' || item.person === person) && (
+                {localItems.length > 0 && (
                   <Panel title="Expenses saved on this device">
-                    <Transactions items={localItems.filter((item) => scope === 'Household' || item.person === person)} short={period.short} />
+                    <Transactions items={localItems} short={period.short} />
                   </Panel>
                 )}
               </>}
               {screen === 'Income' && <Panel title="Income activity" action={account.householdId && <button type="button" className="text-btn" onClick={() => setTransactionKind('income')}>Add income</button>}>
                 {account.householdId ? <MonthlyTransactions
-                  key={period.month + scope}
+                  key={period.month}
                   revision={transactionRevision}
                   householdId={account.householdId}
-                  ownerId={scope === 'Individual' ? account.userId : null}
+                  ownerId={account.userId}
                   month={period.month}
                   days={period.days}
                   kind="income"
                 >{(rows) => <>
                   <p>Total income <strong className="mono">{money(rows.reduce((total, row) => total + row.amount_cents, 0) / 100)}</strong></p>
                   <DatabaseTransactions rows={rows} short={period.short} />
-                </>}</MonthlyTransactions> : <Empty title="No household">Join a household to see its income.</Empty>}
+                </>}</MonthlyTransactions> : <Empty title="No household">Your workspace needs to be set up before you can record income.</Empty>}
               </Panel>}
-              {screen === 'Cards' && <Panel title="Payment cards"><Cards scope={scope} person={person} /></Panel>}
+              {screen === 'Cards' && <Panel title="Sample payment cards"><Cards person={person} /></Panel>}
               {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
                 key={account.householdId + period.month}
                 householdId={account.householdId}
                 userId={account.userId}
-                individual={scope === 'Individual'}
+                individual
                 firstDay={period.month + '-01'}
                 lastDay={period.month + '-' + period.days}
                 defaultDay={period.month + '-' + String(period.through || 1).padStart(2, '0')}
               />}
               {screen === 'Goals' && <Panel title="Savings goals">
-                {account.householdId ? <SavingsGoals key={account.householdId + scope} householdId={account.householdId} ownerId={scope === 'Individual' ? account.userId : null} editable /> : <p>Join a household to create savings goals.</p>}
+                {account.householdId ? <SavingsGoals key={account.householdId} householdId={account.householdId} ownerId={account.userId} editable /> : <p>Your workspace needs to be set up before you can create savings goals.</p>}
               </Panel>}
-              {screen === 'Investments' && <Panel title="Holdings"><ul className="investment-list">{investments.filter((item) => scope === 'Household' || item.person === person).map((item) => <li key={item.ticker}><div><strong>{item.ticker}</strong><span>{item.name}</span></div><Avatar person={item.person} label /><strong className="mono">{money(item.value)}</strong></li>)}</ul></Panel>}
+              {screen === 'Investments' && <Panel title="Sample holdings"><ul className="investment-list">{investments.filter((item) => item.person === person).map((item) => <li key={item.ticker}><div><strong>{item.ticker}</strong><span>{item.name}</span></div><Avatar person={item.person} label /><strong className="mono">{money(item.value)}</strong></li>)}</ul></Panel>}
             </>
           )}
         </main>
