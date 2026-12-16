@@ -503,7 +503,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
                   <DatabaseTransactions rows={rows} short={period.short} />
                 </>}</MonthlyTransactions> : <Empty title="No household">Your workspace needs to be set up before you can record income.</Empty>}
               </Panel>}
-              {screen === 'Cards' && <Panel title="Payment cards">{account.householdId ? <PaymentCards householdId={account.householdId} userId={account.userId} revision={transactionRevision} /> : <p>Your workspace needs to be set up before you can view cards.</p>}</Panel>}
+              {screen === 'Cards' && <Panel title="Payment cards">{account.householdId ? <PaymentCards editable householdId={account.householdId} userId={account.userId} revision={transactionRevision} /> : <p>Your workspace needs to be set up before you can view cards.</p>}</Panel>}
               {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
                 key={account.householdId + period.month}
                 householdId={account.householdId}
