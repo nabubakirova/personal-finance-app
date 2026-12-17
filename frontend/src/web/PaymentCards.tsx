@@ -20,8 +20,17 @@ type LoadedCard = Omit<Card, 'credit_cards'> & { credit_cards: CardSnapshot | nu
 
 const dueDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
-function CardDueDate({ card, onSave }: {
+// Compare calendar dates in UTC to keep daylight saving changes out of the day count.
+const millisecondsPerDay = 86_400_000;
+
+function localCalendarDay() {
+  const now = new Date();
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function CardDueDate({ card, today, onSave }: {
   card: LoadedCard;
+  today: number;
   onSave?: (dueDate: string | null) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -44,10 +53,13 @@ function CardDueDate({ card, onSave }: {
     }
   }
 
+  const dueDate = card.manual_due_date ? new Date(card.manual_due_date + 'T00:00:00Z') : null;
+  const daysUntilDue = dueDate ? (dueDate.getTime() - today) / millisecondsPerDay : null;
+
   return <div className="card-due-date">
-    <span>Payment due {card.manual_due_date
-      ? dueDateFormat.format(new Date(card.manual_due_date + 'T00:00:00Z'))
-      : 'date not set'}</span>
+    <span>Payment due {dueDate ? dueDateFormat.format(dueDate) : 'date not set'}</span>
+    {daysUntilDue === 0 && <strong>Due today</strong>}
+    {daysUntilDue !== null && daysUntilDue >= 1 && daysUntilDue <= 7 && <strong>Due soon</strong>}
     {onSave && (editing
       ? <form className="expense-form" onSubmit={submit}>
         <label>Due date for {card.name}
@@ -79,6 +91,17 @@ export function PaymentCards({ householdId, userId, revision, editable = false }
   const [cards, setCards] = useState<LoadedCard[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [today, setToday] = useState(localCalendarDay);
+
+  useEffect(() => {
+    const refreshToday = () => setToday(localCalendarDay());
+    const timer = window.setInterval(refreshToday, 30_000);
+    window.addEventListener('focus', refreshToday);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshToday);
+    };
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -138,7 +161,7 @@ export function PaymentCards({ householdId, userId, revision, editable = false }
           <strong className="mono">{card.credit_cards?.current_balance_cents == null
             ? 'Unavailable' : money(card.credit_cards.current_balance_cents / 100)}</strong>
         </div>
-        <CardDueDate card={card} onSave={editable ? (date) => saveDueDate(card.id, date) : undefined} />
+        <CardDueDate card={card} today={today} onSave={editable ? (date) => saveDueDate(card.id, date) : undefined} />
       </li>
     ))}
   </ul>;
