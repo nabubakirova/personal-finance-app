@@ -110,7 +110,8 @@ function TransferForm({ householdId, userId, firstDay, lastDay, defaultDay, onCl
   );
 }
 
-export function TransferActivity({ householdId, userId, individual, firstDay, lastDay, defaultDay }: Period & {
+export function TransferActivity({ householdId, userId, individual, firstDay, lastDay, defaultDay, onTransferSaved }: Period & {
+  onTransferSaved: () => void;
   householdId: string;
   userId: string;
   individual: boolean;
@@ -221,7 +222,12 @@ export function TransferActivity({ householdId, userId, individual, firstDay, la
       {open && <TransferForm
         householdId={householdId} userId={userId} firstDay={firstDay} lastDay={lastDay} defaultDay={defaultDay}
         onClose={() => setOpen(false)}
-        onSaved={() => { setSaved(true); setFailed(false); setRevision((value) => value + 1); }}
+        onSaved={() => {
+          setSaved(true);
+          setFailed(false);
+          setRevision((value) => value + 1);
+          onTransferSaved();
+        }}
       />}
     </section>
   );

@@ -99,12 +99,12 @@ function CardDate({ card, field, today, onSave }: {
 const syncTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function CardBalance({ snapshot }: { snapshot: CardSnapshot | null }) {
-  const manual = snapshot?.manual_opening_balance_cents != null;
-  const cents = snapshot?.manual_opening_balance_cents ?? snapshot?.current_balance_cents;
+  const opening = snapshot?.manual_opening_balance_cents;
+  const cents = snapshot?.current_balance_cents;
   return <div>
-    <span>{manual ? 'Opening balance' : 'Current balance'}</span>
+    <span>Current balance</span>
     <strong className="mono">{cents == null ? 'Unavailable' : money(cents / 100)}</strong>
-    <span>{manual ? 'Manual card' : snapshot?.balance_synced_at
+    <span>{opening != null ? 'Opening balance ' + money(opening / 100) : snapshot?.balance_synced_at
       ? 'Last synced ' + syncTime.format(new Date(snapshot.balance_synced_at))
       : 'Balance hasn’t synced yet'}</span>
   </div>;
@@ -140,11 +140,25 @@ export function PaymentCards({ householdId, userId, revision, editable = false }
         .eq('household_id', householdId).eq('owner_profile_id', userId).eq('kind', 'credit_card')
         .order('name').order('id').abortSignal(request.signal).returns<Card[]>();
       if (error) throw error;
+      const loaded = data.map((card) => ({
+        ...card,
+        credit_cards: Array.isArray(card.credit_cards) ? card.credit_cards[0] ?? null : card.credit_cards,
+      }));
+      const manualCards = loaded.filter((card) => card.credit_cards?.manual_opening_balance_cents != null);
+      if (manualCards.length) {
+        const balances = await supabase.from('manual_card_balances')
+          .select('account_id, current_balance_cents')
+          .in('account_id', manualCards.map((card) => card.id))
+          .abortSignal(request.signal)
+          .returns<{ account_id: string; current_balance_cents: number }[]>();
+        if (balances.error) throw balances.error;
+        const byId = new Map(balances.data.map((row) => [row.account_id, row.current_balance_cents]));
+        for (const card of manualCards) {
+          if (card.credit_cards) card.credit_cards.current_balance_cents = byId.get(card.id) ?? null;
+        }
+      }
       if (!request.signal.aborted) {
-        setCards(data.map((card) => ({
-          ...card,
-          credit_cards: Array.isArray(card.credit_cards) ? card.credit_cards[0] ?? null : card.credit_cards,
-        })));
+        setCards(loaded);
         setFailed(false);
       }
     }
