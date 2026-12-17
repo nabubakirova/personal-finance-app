@@ -515,6 +515,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
                   : <p>Your workspace needs to be set up before you can view cards.</p>}
               </Panel>}
               {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
+                onTransferSaved={() => setTransactionRevision((value) => value + 1)}
                 key={account.householdId + period.month}
                 householdId={account.householdId}
                 userId={account.userId}
