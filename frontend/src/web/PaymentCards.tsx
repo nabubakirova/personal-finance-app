@@ -5,6 +5,7 @@ import { supabase } from './supabase';
 
 type CardSnapshot = {
   last_four: string | null;
+  manual_opening_balance_cents: number | null;
   current_balance_cents: number | null;
   balance_synced_at: string | null;
 };
@@ -97,6 +98,18 @@ function CardDate({ card, field, today, onSave }: {
 
 const syncTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+function CardBalance({ snapshot }: { snapshot: CardSnapshot | null }) {
+  const manual = snapshot?.manual_opening_balance_cents != null;
+  const cents = snapshot?.manual_opening_balance_cents ?? snapshot?.current_balance_cents;
+  return <div>
+    <span>{manual ? 'Opening balance' : 'Current balance'}</span>
+    <strong className="mono">{cents == null ? 'Unavailable' : money(cents / 100)}</strong>
+    <span>{manual ? 'Manual card' : snapshot?.balance_synced_at
+      ? 'Last synced ' + syncTime.format(new Date(snapshot.balance_synced_at))
+      : 'Balance hasn’t synced yet'}</span>
+  </div>;
+}
+
 export function PaymentCards({ householdId, userId, revision, editable = false }: {
   householdId: string;
   userId: string;
@@ -123,7 +136,7 @@ export function PaymentCards({ householdId, userId, revision, editable = false }
     async function loadCards() {
       if (!supabase) throw new Error('Supabase is unavailable.');
       const { data, error } = await supabase.from('accounts')
-        .select('id, name, manual_due_date, statement_closing_date, credit_cards(last_four, current_balance_cents, balance_synced_at)')
+        .select('id, name, manual_due_date, statement_closing_date, credit_cards(last_four, manual_opening_balance_cents, current_balance_cents, balance_synced_at)')
         .eq('household_id', householdId).eq('owner_profile_id', userId).eq('kind', 'credit_card')
         .order('name').order('id').abortSignal(request.signal).returns<Card[]>();
       if (error) throw error;
@@ -167,15 +180,8 @@ export function PaymentCards({ householdId, userId, revision, editable = false }
         <div>
           <strong>{card.name}</strong>
           {card.credit_cards?.last_four && <span>Ending in {card.credit_cards.last_four}</span>}
-          <span>{card.credit_cards?.balance_synced_at
-            ? 'Last synced ' + syncTime.format(new Date(card.credit_cards.balance_synced_at))
-            : 'Balance hasn’t synced yet'}</span>
         </div>
-        <div>
-          <span>Current balance</span>
-          <strong className="mono">{card.credit_cards?.current_balance_cents == null
-            ? 'Unavailable' : money(card.credit_cards.current_balance_cents / 100)}</strong>
-        </div>
+        <CardBalance snapshot={card.credit_cards} />
         <CardDate card={card} field="manual_due_date" today={today}
           onSave={editable ? (date) => saveCardDate(card.id, 'manual_due_date', date) : undefined} />
         <CardDate card={card} field="statement_closing_date" today={today}
