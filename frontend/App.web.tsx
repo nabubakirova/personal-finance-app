@@ -14,6 +14,7 @@ import { YearlyTrends } from './src/web/YearlyTrends';
 import { Icon } from './src/web/Icon';
 import { ExpenseCategoryForm } from './src/web/ExpenseCategoryForm';
 import { MerchantMark } from './src/web/MerchantMark';
+import { ManualCardForm } from './src/web/ManualCardForm';
 import { PaymentCards } from './src/web/PaymentCards';
 import { BankConnections } from './src/web/BankConnections';
 import { budgets, investments, money, people, periods } from './src/web/sample';
@@ -503,7 +504,16 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
                   <DatabaseTransactions rows={rows} short={period.short} />
                 </>}</MonthlyTransactions> : <Empty title="No household">Your workspace needs to be set up before you can record income.</Empty>}
               </Panel>}
-              {screen === 'Cards' && <Panel title="Payment cards">{account.householdId ? <PaymentCards editable householdId={account.householdId} userId={account.userId} revision={transactionRevision} /> : <p>Your workspace needs to be set up before you can view cards.</p>}</Panel>}
+              {screen === 'Cards' && <Panel title="Payment cards" action={account.householdId &&
+                <ManualCardForm householdId={account.householdId} onSaved={() => {
+                  setTransactionRevision((value) => value + 1);
+                  setAnnouncement('Credit card added.');
+                }} />
+              }>
+                {account.householdId
+                  ? <PaymentCards editable householdId={account.householdId} userId={account.userId} revision={transactionRevision} />
+                  : <p>Your workspace needs to be set up before you can view cards.</p>}
+              </Panel>}
               {(screen === 'Expenses' || screen === 'Cards') && account.householdId && <TransferActivity
                 key={account.householdId + period.month}
                 householdId={account.householdId}
