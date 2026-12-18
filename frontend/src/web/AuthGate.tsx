@@ -25,7 +25,10 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function AuthForm({ client }: { client: SupabaseClient }) {
-  const [registering, setRegistering] = useState(false);
+  // Supabase enforces signup access. The UI only offers it on opted-in builds.
+  const signupEnabled = process.env.EXPO_PUBLIC_ENABLE_SIGNUP === 'true';
+  const [showRegistration, setShowRegistration] = useState(false);
+  const registering = signupEnabled && showRegistration;
   const [confirmationEmail, setConfirmationEmail] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +36,7 @@ function AuthForm({ client }: { client: SupabaseClient }) {
   function switchMode() {
     setError('');
     setConfirmationEmail('');
-    setRegistering(!registering);
+    setShowRegistration(!registering);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -88,7 +91,7 @@ function AuthForm({ client }: { client: SupabaseClient }) {
     }
   }
 
-  if (confirmationEmail) {
+  if (signupEnabled && confirmationEmail) {
     return (
       <AuthCard title="Check your email">
         <p role="status">Look for a verification email at <strong>{confirmationEmail}</strong>. Open the link to finish setting up your private dashboard.</p>
@@ -118,9 +121,11 @@ function AuthForm({ client }: { client: SupabaseClient }) {
           {pending ? (registering ? 'Creating account…' : 'Signing in…') : title}
         </button>
       </form>
-      <button className="auth-switch" type="button" disabled={pending} onClick={switchMode}>
-        {registering ? 'Back to sign in' : 'Create account'}
-      </button>
+      {signupEnabled && (
+        <button className="auth-switch" type="button" disabled={pending} onClick={switchMode}>
+          {registering ? 'Back to sign in' : 'Create account'}
+        </button>
+      )}
     </AuthCard>
   );
 }
