@@ -63,6 +63,8 @@ npm ci
 EXPO_NO_DOTENV=1 npm run web
 ```
 
+Registration is hidden by default. To test it on the development stack, set `EXPO_PUBLIC_ENABLE_SIGNUP=true` in the development frontend's untracked `.env.local`, then restart Expo on port 8081. Open the confirmation email in [local Mailpit](http://localhost:54324). Leave the flag unset for demo builds and disable new signups in the hosted demo's Supabase Auth settings. The flag only controls the form.
+
 Sign in with one of the demo users and select **December 2026**. The banking panel also requires the FastAPI service. See `backend/.env.example` for server settings. Keep server credentials out of the Expo environment.
 
 <details>
