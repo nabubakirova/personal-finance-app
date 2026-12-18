@@ -24,41 +24,103 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function SignIn({ client }: { client: SupabaseClient }) {
+function AuthForm({ client }: { client: SupabaseClient }) {
+  const [registering, setRegistering] = useState(false);
+  const [confirmationEmail, setConfirmationEmail] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
+  function switchMode() {
+    setError('');
+    setConfirmationEmail('');
+    setRegistering(!registering);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    if (pending) return;
+    const fields = new FormData(event.currentTarget);
+    const email = String(fields.get('email') ?? '').trim();
+    const password = String(fields.get('password') ?? '');
+    const name = String(fields.get('name') ?? '').trim();
+    if (registering) {
+      if (!name) return setError('Enter your full name.');
+      if (password.length < 8) return setError('Use at least 8 characters for your password.');
+      if (password !== fields.get('confirmPassword')) return setError('The passwords do not match. Please try again.');
+    }
+
     setPending(true);
     setError('');
     try {
-      const result = await client.auth.signInWithPassword({
-        email: String(data.get('email') ?? '').trim(),
-        password: String(data.get('password') ?? ''),
-      });
-      if (result.error) {
-        setError(result.error.code === 'invalid_credentials'
+      if (registering) {
+        const { data, error } = await client.auth.signUp({
+          email, password,
+          options: {
+            data: { display_name: name },
+            emailRedirectTo: window.location.origin + '/',
+          },
+        });
+        // AuthGate handles a session immediately or when the verification link opens.
+        if (error?.code === 'weak_password') {
+          setError('Choose a stronger password and try again.');
+        } else if (error?.status === 429) {
+          setError('Too many attempts. Please wait a few minutes and try again.');
+        } else if (error && error.code !== 'user_already_exists') {
+          setError('Could not create your account. Check your email address and try again.');
+        } else if (!data.session) {
+          setConfirmationEmail(email);
+        }
+        return;
+      }
+
+      const { error } = await client.auth.signInWithPassword({ email, password });
+      if (error?.code === 'email_not_confirmed') {
+        setError('Open the verification link in your email before signing in.');
+      } else if (error) {
+        setError(error.code === 'invalid_credentials'
           ? 'That email and password did not match. Try again.'
-          : 'Sign-in is unavailable. Check that local Supabase is running and try again.');
+          : 'Sign-in is unavailable. Please try again later.');
       }
     } catch {
-      setError('Sign-in is unavailable. Check that local Supabase is running and try again.');
+      setError('Could not connect. Check your connection and try again.');
     } finally {
       setPending(false);
     }
   }
 
+  if (confirmationEmail) {
+    return (
+      <AuthCard title="Check your email">
+        <p role="status">Look for a verification email at <strong>{confirmationEmail}</strong>. Open the link to finish setting up your private dashboard.</p>
+        <p>Already have an account? Sign in with your existing password.</p>
+        <button type="button" className="auth-switch" onClick={switchMode}>Back to sign in</button>
+      </AuthCard>
+    );
+  }
+
+  const title = registering ? 'Create account' : 'Sign in';
   return (
-    <AuthCard title="Sign in">
-      <p>Sign in with your Our Finance account.</p>
-      <form className="expense-form auth-form" onSubmit={submit}>
+    <AuthCard title={title}>
+      <p>{registering ? 'Set up your private finance dashboard.' : 'Sign in with your Our Finance account.'}</p>
+      <form key={title} className="expense-form auth-form" onSubmit={submit}>
+        {registering && <label>Full name<input name="name" autoComplete="name" maxLength={80} required /></label>}
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
-        <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+        <label>Password
+          <input name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'}
+            aria-describedby={registering ? 'password-help' : undefined} required />
+        </label>
+        {registering && <>
+          <small id="password-help">Use at least 8 characters.</small>
+          <label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" required /></label>
+        </>}
         {error && <p role="alert">{error}</p>}
-        <button className="save-expense" type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+        <button className="save-expense" type="submit" disabled={pending}>
+          {pending ? (registering ? 'Creating account…' : 'Signing in…') : title}
+        </button>
       </form>
+      <button className="auth-switch" type="button" disabled={pending} onClick={switchMode}>
+        {registering ? 'Back to sign in' : 'Create account'}
+      </button>
     </AuthCard>
   );
 }
@@ -139,6 +201,6 @@ export function AuthGate({ children }: { children: (account: WorkspaceAccount) =
 
   if (!supabase) return <AuthCard title="Connect Supabase"><p>Set the local API URL and publishable key in frontend/.env.local, then restart Expo.</p></AuthCard>;
   if (user === undefined) return <AuthCard title="Our Finance"><p role="status">Checking your sign-in…</p></AuthCard>;
-  if (!user) return <SignIn client={supabase} />;
+  if (!user) return <AuthForm client={supabase} />;
   return <AccountWorkspace key={user.id} client={supabase} user={user}>{children}</AccountWorkspace>;
 }

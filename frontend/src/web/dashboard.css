@@ -548,6 +548,11 @@ html[data-theme='day'] .primary-action { color: #FFFFFF !important; }
 .fintech .auth-card h1 { font-size: clamp(28px, 6vw, 38px); }
 .auth-card > p, .top-popover .account-household { color: var(--muted); }
 .auth-form { margin-top: 6px; }
+.auth-form small { margin-top: -8px; color: var(--muted); font-size: 13px; }
+.auth-card > p { overflow-wrap: anywhere; }
+.auth-card .auth-switch { min-height: 44px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: var(--text); font-weight: 600; }
+.auth-card .auth-switch:hover { border-color: var(--lavender); }
+html[data-theme='day'] .auth-form [role='alert'] { color: #a12b39; }
 .auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .auth-actions button, .account-signout { min-height: 44px; padding: 8px 12px; border: 1px solid #415478; border-radius: 9px; background: #15213a; }
 .top-popover [role='alert'] { color: #ffccce; }
