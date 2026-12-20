@@ -168,6 +168,8 @@ html[data-theme='day'] .primary-action { color: #FFFFFF !important; }
 .bell { width: 12px; height: 13px; border: 1.6px solid #d4e0ff; border-radius: 7px 7px 3px 3px; position: relative; }
 .bell::after { content: ''; position: absolute; width: 4px; height: 2px; border-radius: 3px; background: #d4e0ff; left: 2.5px; bottom: -4px; }
 .top-popover { position: absolute; right: 32px; top: 63px; display: grid; gap: 12px; width: min(280px, calc(100vw - 32px)); padding: 16px; }
+.top-popover h2, .page-head h1 { overflow-wrap: anywhere; }
+.page-head > div:first-child { min-width: 0; }
 .top-popover p { color: var(--muted); }
 .top-popover strong { color: var(--text); }
 
