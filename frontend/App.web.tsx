@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { ChangePasswordDialog } from './src/web/ChangePasswordDialog';
 import { AuthGate } from './src/web/AuthGate';
 import type { WorkspaceAccount } from './src/web/AuthGate';
 import { BalanceChart } from './src/web/BalanceChart';
@@ -329,6 +330,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [popover, setPopover] = useState<'notifications' | 'profile' | 'appearance'>();
+  const [changingPassword, setChangingPassword] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [unread, setUnread] = useState(true);
@@ -351,6 +353,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
   useEffect(() => {
     const timer = window.setTimeout(() => setLoading(false), 320);
     function shortcut(event: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setSearchOpen(true);
@@ -425,6 +428,9 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
               <p>Automatic follows your device’s appearance.</p>
             </> : popover === 'profile' ? <>
               <h2>{account.displayName}</h2>
+              {process.env.EXPO_PUBLIC_ENABLE_CHANGE_PASSWORD === 'true' &&
+                <button className="account-signout" type="button" aria-haspopup="dialog" disabled={signingOut}
+                  onClick={() => setChangingPassword(true)}>Change password</button>}
               {signOutError && <p role="alert">{signOutError}</p>}
               <button className="account-signout" type="button" disabled={signingOut} onClick={async () => {
                 setSigningOut(true);
@@ -539,6 +545,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
       </nav>
       {account.householdId && <button className="expense-fab" type="button" aria-label={screen === 'Income' ? 'Add income' : 'Add expense'} aria-haspopup="dialog" onClick={() => setTransactionKind(screen === 'Income' ? 'income' : 'expense')}>+</button>}
       <span className={announcement ? 'expense-confirmation' : 'sr-status'} role="status">{announcement}</span>
+      {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       <dialog ref={transactionDialog} className="glass mobile-dialog more-dialog" aria-labelledby="transaction-choice-title">
         <div className="dialog-heading"><h2 id="transaction-choice-title">Add transaction</h2><button type="button" aria-label="Close transaction choices" onClick={() => transactionDialog.current?.close()}>×</button></div>
         <button type="button" onClick={() => { transactionDialog.current?.close(); setTransactionKind('expense'); }}><Icon name="Expenses" /> Add expense</button>
