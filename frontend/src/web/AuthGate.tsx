@@ -7,6 +7,8 @@ import { linkError, recoveryEnabled, recoveryLink, supabase } from './supabase';
 export type WorkspaceAccount = {
   userId: string;
   displayName: string;
+  email: string;
+  updateDisplayName: (name: string) => Promise<void>;
   household: string | null;
   householdId: string | null;
   signOut: () => Promise<string | null>;
@@ -210,7 +212,7 @@ function AccountWorkspace({ client, user, children }: {
   user: User;
   children: (account: WorkspaceAccount) => ReactNode;
 }) {
-  const [data, setData] = useState<Omit<WorkspaceAccount, 'signOut'>>();
+  const [data, setData] = useState<Omit<WorkspaceAccount, 'signOut' | 'email' | 'updateDisplayName'>>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
@@ -254,7 +256,17 @@ function AccountWorkspace({ client, user, children }: {
     return () => controller.abort();
   }, [client, user.id, attempt]);
 
-  if (data) return children({ ...data, signOut });
+  async function updateDisplayName(name: string) {
+    const { data: profile, error } = await client.from('profiles')
+      .update({ display_name: name })
+      .eq('id', user.id)
+      .select('display_name')
+      .single();
+    if (error || !profile) throw new Error('Profile update failed');
+    setData(previous => previous && { ...previous, displayName: profile.display_name });
+  }
+
+  if (data) return children({ ...data, email: user.email ?? '', updateDisplayName, signOut });
   return (
     <AuthCard title={error ? 'Workspace unavailable' : 'Loading workspace'}>
       {error ? <>
