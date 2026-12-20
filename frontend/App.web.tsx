@@ -333,8 +333,10 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
   const [popover, setPopover] = useState<'notifications' | 'profile' | 'appearance'>();
   const [editingProfile, setEditingProfile] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const signOutDialog = useRef<HTMLDialogElement>(null);
+  const [signingOut, setSigningOut] = useState<'local' | 'global' | null>(null);
+  const [signOutError, setSignOutError] = useState<{ scope: 'local' | 'global'; message: string } | null>(null);
+
   const [unread, setUnread] = useState(true);
   const [savedExpenses, setSavedExpenses] = useState(() => loadDeviceExpenses(expenseKey));
   const [announcement, setAnnouncement] = useState('');
@@ -351,6 +353,15 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
   const search = query.trim().toLowerCase();
   const searchPages = navigation.filter(([name]) => name.toLowerCase().includes(search));
   const searchItems = search ? items.filter((item) => `${item.merchant} ${item.category} ${item.person}`.toLowerCase().includes(search)).slice(0, 5) : [];
+
+  async function requestSignOut(scope: 'local' | 'global') {
+    if (signingOut) return;
+    setSigningOut(scope);
+    setSignOutError(null);
+    const message = await account.signOut(scope);
+    if (message) setSignOutError({ scope, message });
+    setSigningOut(null);
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => setLoading(false), 320);
@@ -430,17 +441,16 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
               <p>Automatic follows your device’s appearance.</p>
             </> : popover === 'profile' ? <>
               <h2>{account.displayName}</h2>
-              <button className="account-signout" type="button" aria-haspopup="dialog" disabled={signingOut}
+              <button className="account-signout" type="button" aria-haspopup="dialog" disabled={!!signingOut}
                 onClick={() => setEditingProfile(true)}>Edit profile</button>
               {process.env.EXPO_PUBLIC_ENABLE_CHANGE_PASSWORD === 'true' &&
-                <button className="account-signout" type="button" aria-haspopup="dialog" disabled={signingOut}
+                <button className="account-signout" type="button" aria-haspopup="dialog" disabled={!!signingOut}
                   onClick={() => setChangingPassword(true)}>Change password</button>}
-              {signOutError && <p role="alert">{signOutError}</p>}
-              <button className="account-signout" type="button" disabled={signingOut} onClick={async () => {
-                setSigningOut(true);
-                setSignOutError(await account.signOut());
-                setSigningOut(false);
-              }}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
+              {signOutError?.scope === 'local' && <p role="alert">{signOutError.message}</p>}
+              <button className="account-signout" type="button" disabled={!!signingOut}
+                onClick={() => requestSignOut('local')}>{signingOut === 'local' ? 'Signing out…' : 'Sign out'}</button>
+              <button className="account-signout" type="button" aria-haspopup="dialog" disabled={!!signingOut}
+                onClick={() => { setSignOutError(null); signOutDialog.current?.showModal(); }}>Sign out from all devices</button>
             </> : <><h2>Notifications</h2><p><strong>Chase Sapphire payment</strong><br />Your sample payment is due Nov 22.</p></>}
           </section>}
         </header>
@@ -549,6 +559,19 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
       </nav>
       {account.householdId && <button className="expense-fab" type="button" aria-label={screen === 'Income' ? 'Add income' : 'Add expense'} aria-haspopup="dialog" onClick={() => setTransactionKind(screen === 'Income' ? 'income' : 'expense')}>+</button>}
       <span className={announcement ? 'expense-confirmation' : 'sr-status'} role="status">{announcement}</span>
+      <dialog ref={signOutDialog} className="glass mobile-dialog" aria-labelledby="signout-title"
+        aria-describedby="signout-description" onClose={() => setSignOutError(null)}
+        onCancel={event => { if (signingOut) event.preventDefault(); }}>
+        <div className="expense-form">
+          <h2 id="signout-title">Sign out from all devices?</h2>
+          <p id="signout-description">You’ll sign out here immediately. Other devices may stay signed in until their access tokens expire.</p>
+          {signOutError?.scope === 'global' && <p role="alert">{signOutError.message}</p>}
+          <button type="button" className="account-signout" disabled={!!signingOut}
+            onClick={() => signOutDialog.current?.close()}>Cancel</button>
+          <button type="button" className="save-expense" disabled={!!signingOut}
+            onClick={() => requestSignOut('global')}>{signingOut === 'global' ? 'Signing out…' : 'Confirm sign out'}</button>
+        </div>
+      </dialog>
       {editingProfile && <EditProfileDialog account={account} onClose={() => setEditingProfile(false)} />}
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       <dialog ref={transactionDialog} className="glass mobile-dialog more-dialog" aria-labelledby="transaction-choice-title">

@@ -6,14 +6,16 @@ const minutes = Number(process.env.EXPO_PUBLIC_SESSION_TIMEOUT_MINUTES);
 const timeout = (Number.isFinite(minutes) && minutes >= 1 ? minutes : 15) * 60_000;
 const warning = Math.min(60_000, timeout / 2);
 
-export async function signOutLocal(client: SupabaseClient) {
+export async function signOutSession(client: SupabaseClient, scope: 'local' | 'global') {
   try {
-    const { error } = await client.auth.signOut({ scope: 'local' });
+    const { error } = await client.auth.signOut({ scope });
     if (!error) return null;
   } catch {
-    // Keep the dashboard locked if a network error interrupts idle sign-out.
+    // Keep network errors out of the UI.
   }
-  return 'Could not sign out. Try again.';
+  return scope === 'global'
+    ? 'Could not sign out from all devices. Please try again.'
+    : 'Could not sign out. Try again.';
 }
 
 export function SessionGuard({ client, sessionKey, children }: {
@@ -44,7 +46,7 @@ export function SessionGuard({ client, sessionKey, children }: {
       window.clearTimeout(timer);
       record(Date.now() - timeout);
       setSeconds(0);
-      void signOutLocal(client).then(setError);
+      void signOutSession(client, 'local').then(setError);
     }
 
     // Check the actual deadline before accepting input, including after sleep.
@@ -104,7 +106,7 @@ export function SessionGuard({ client, sessionKey, children }: {
           <p role="alert">{error}</p>
           <button className="account-signout" onClick={() => {
             setError(null);
-            void signOutLocal(client).then(setError);
+            void signOutSession(client, 'local').then(setError);
           }}>Retry sign out</button>
         </> : <p role="status">Signing out…</p>}
       </main>

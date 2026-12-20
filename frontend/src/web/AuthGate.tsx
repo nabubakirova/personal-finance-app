@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 
-import { SessionGuard, signOutLocal } from './SessionGuard';
+import { SessionGuard, signOutSession } from './SessionGuard';
 import { linkError, recoveryEnabled, recoveryLink, supabase } from './supabase';
 
 export type WorkspaceAccount = {
@@ -12,7 +12,7 @@ export type WorkspaceAccount = {
   updateDisplayName: (name: string) => Promise<void>;
   household: string | null;
   householdId: string | null;
-  signOut: () => Promise<string | null>;
+  signOut: (scope: 'local' | 'global') => Promise<string | null>;
 };
 
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
@@ -217,7 +217,7 @@ function AccountWorkspace({ client, user, children }: {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
-  const signOut = () => signOutLocal(client);
+  const signOut = (scope: 'local' | 'global') => signOutSession(client, scope);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -267,7 +267,7 @@ function AccountWorkspace({ client, user, children }: {
         <p role="alert">{error}</p>
         <div className="auth-actions">
           <button type="button" onClick={() => { setError(''); setAttempt((value) => value + 1); }}>Retry</button>
-          <button type="button" onClick={async () => { const problem = await signOut(); if (problem) setError(problem); }}>Sign out</button>
+          <button type="button" onClick={async () => { const problem = await signOut('local'); if (problem) setError(problem); }}>Sign out</button>
         </div>
       </> : <p role="status">Checking your profile and household access…</p>}
     </AuthCard>
