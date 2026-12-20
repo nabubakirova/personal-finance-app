@@ -29,6 +29,24 @@ jobs:
         run: |
           "$RUNNER_TEMP/gitleaks" git --log-opts="--all --full-history -m" --redact=100 --exit-code=1 .
 
+  database:
+    name: Database privacy tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Start local Postgres and apply migrations
+        run: npx --yes supabase@3.2.0 db start
+      - name: Check for privacy tests
+        run: test -s supabase/tests/database/privacy.test.sql
+      - name: Run pgTAP tests
+        run: npx --yes supabase@3.2.0 test db
+
   backend:
     name: Backend tests
     runs-on: ubuntu-latest

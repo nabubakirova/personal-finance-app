@@ -12,7 +12,7 @@ Our Finance is a personal budgeting app with a private dashboard for each user. 
 
 | Stage | What happens |
 | --- | --- |
-| **Continuous integration** | [GitHub Actions](.github/workflows/ci.yml) runs four jobs on every push and pull request. They scan Git history with Gitleaks, run pytest, type-check and build the Expo dashboard, and smoke-test the Docker image. |
+| **Continuous integration** | [GitHub Actions](.github/workflows/ci.yml) runs five jobs on every push and pull request. They scan Git history with Gitleaks, test database privacy policies with pgTAP on a fresh Supabase database, run pytest, type-check and build the Expo dashboard, and smoke-test the Docker image. |
 | **Container verification** | CI builds the [FastAPI image](backend/Dockerfile), starts it and waits for `/api/v1/health` to return `{"status":"ok"}`. It then checks that an unauthenticated request to `/api/v1/banking/connections` returns HTTP 401. |
 | **Continuous deployment** | Render automatically deploys changes from `main` to two services. A static site serves the Expo web build, and a Docker web service runs FastAPI over HTTPS. Render checks the API health endpoint. |
 | **Database releases** | [Versioned SQL migrations](supabase/migrations) define the schema and access policies. Hosted migrations are reviewed with a dry run and applied manually through the Supabase CLI. |
