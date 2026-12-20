@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 
+import { SessionGuard, signOutLocal } from './SessionGuard';
 import { linkError, recoveryEnabled, recoveryLink, supabase } from './supabase';
 
 export type WorkspaceAccount = {
@@ -216,14 +217,7 @@ function AccountWorkspace({ client, user, children }: {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
-  async function signOut() {
-    try {
-      const { error } = await client.auth.signOut({ scope: 'local' });
-      return error ? 'Could not sign out. Try again.' : null;
-    } catch {
-      return 'Could not sign out. Try again.';
-    }
-  }
+  const signOut = () => signOutLocal(client);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -297,7 +291,12 @@ export function AuthGate({ children }: { children: (account: WorkspaceAccount) =
   if (recoveryLink) return <RecoveryCallback client={supabase} />;
   if (user === undefined) return <AuthCard title="Our Finance"><p role="status">Checking your sign-in…</p></AuthCard>;
   if (!user) return <AuthForm client={supabase} />;
-  return <AccountWorkspace key={user.id} client={supabase} user={user}>{children}</AccountWorkspace>;
+  const sessionKey = user.id + ':' + (user.last_sign_in_at ?? '');
+  return (
+    <SessionGuard key={sessionKey} client={supabase} sessionKey={sessionKey}>
+      <AccountWorkspace client={supabase} user={user}>{children}</AccountWorkspace>
+    </SessionGuard>
+  );
 }
 
 function backToSignIn() {
