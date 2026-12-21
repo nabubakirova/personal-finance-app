@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import type { SupabaseClient, User } from '@supabase/supabase-js';
+import type { Factor, Session, SupabaseClient, User } from '@supabase/supabase-js';
 
+import { MfaChallenge } from './MfaChallenge';
 import { SessionGuard, signOutSession } from './SessionGuard';
 import { linkError, recoveryEnabled, recoveryLink, supabase } from './supabase';
 
@@ -274,27 +275,68 @@ function AccountWorkspace({ client, user, children }: {
   );
 }
 
+// Only a checked session may mount AccountWorkspace and start financial data reads.
+type Access = 'checking' | 'allowed' | 'unavailable' | Factor[];
+
+async function checkAccess(client: SupabaseClient, token: string): Promise<Access> {
+  // Passing the token asks Auth for current enrollment information on reload, too.
+  const { data, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel(token);
+  if (error) return 'unavailable';
+  if (data.currentLevel === 'aal2') return 'allowed';
+  if (data.currentLevel !== 'aal1') return 'unavailable';
+  if (data.nextLevel === 'aal1') return 'allowed';
+  if (data.nextLevel !== 'aal2') return 'unavailable';
+  const factors = await client.auth.mfa.listFactors();
+  return factors.data?.totp.length ? factors.data.totp : 'unavailable';
+}
+
 export function AuthGate({ children }: { children: (account: WorkspaceAccount) => ReactNode }) {
-  const [user, setUser] = useState<User | null>();
+  const [auth, setAuth] = useState<{ session: Session; access: Access } | null>();
   useEffect(() => {
     if (!__DEV__ && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('Offline setup failed', error));
     }
     if (recoveryLink || linkError) return;
-    // Supabase restores the stored session and reports subsequent sign-ins and sign-outs.
-    const subscription = supabase?.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null));
+    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
+      setAuth(previous => {
+        if (!session) return null;
+        if (previous?.session.access_token === session.access_token) return { ...previous, session };
+        // Keep the enrollment confirmation open for a user already in the dashboard.
+        if (event === 'MFA_CHALLENGE_VERIFIED' && previous?.access === 'allowed' &&
+            previous.session.user.id === session.user.id) return { session, access: 'allowed' };
+        return { session, access: 'checking' };
+      });
+    });
     return () => subscription?.data.subscription.unsubscribe();
   }, []);
+
+  const tokenToCheck = auth?.access === 'checking' ? auth.session.access_token : null;
+  useEffect(() => {
+    if (!supabase || !tokenToCheck) return;
+    let active = true;
+    function finish(access: Access) {
+      if (!active) return;
+      setAuth(current => current?.session.access_token === tokenToCheck ? { ...current, access } : current);
+    }
+    void checkAccess(supabase, tokenToCheck).then(finish).catch(() => finish('unavailable'));
+    return () => { active = false; };
+  }, [tokenToCheck]);
 
   if (!supabase) return <AuthCard title="Connect Supabase"><p>Set the local API URL and publishable key in frontend/.env.local, then restart Expo.</p></AuthCard>;
   if (linkError || (recoveryLink && !recoveryEnabled)) return <InvalidLink />;
   if (recoveryLink) return <RecoveryCallback client={supabase} />;
-  if (user === undefined) return <AuthCard title="Our Finance"><p role="status">Checking your sign-in…</p></AuthCard>;
-  if (!user) return <AuthForm client={supabase} />;
+  if (auth === undefined) return <AuthCard title="Our Finance"><p role="status">Checking your sign-in…</p></AuthCard>;
+  if (!auth) return <AuthForm client={supabase} />;
+  const { session: { user }, access } = auth;
   const sessionKey = user.id + ':' + (user.last_sign_in_at ?? '');
   return (
     <SessionGuard key={user.id} client={supabase} sessionKey={sessionKey}>
-      <AccountWorkspace client={supabase} user={user}>{children}</AccountWorkspace>
+      {access === 'allowed' ? <AccountWorkspace client={supabase} user={user}>{children}</AccountWorkspace>
+        : access === 'checking' ? <AuthCard title="Our Finance"><p role="status">Checking your sign-in…</p></AuthCard>
+        : <AuthCard title={access === 'unavailable' ? 'Sign-in unavailable' : 'Verify your sign-in'}>
+          <MfaChallenge client={supabase} factors={access === 'unavailable' ? [] : access}
+            retry={() => setAuth(current => current && { ...current, access: 'checking' })} />
+        </AuthCard>}
     </SessionGuard>
   );
 }
