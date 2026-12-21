@@ -296,6 +296,12 @@ function OverviewActivity({ rows, period, person, householdId, ownerId, revision
 }
 
 export default function App() {
+  const [removedFor, setRemovedFor] = useState<string>();
+  useEffect(() => {
+    if (!removedFor) return;
+    const timer = window.setTimeout(() => setRemovedFor(undefined), 6000);
+    return () => window.clearTimeout(timer);
+  }, [removedFor]);
   const [appearanceChoice, setAppearanceChoice] = useState<Appearance>(() => {
     try {
       const saved = window.localStorage.getItem('our-finance-appearance');
@@ -315,10 +321,14 @@ export default function App() {
     appearance.addEventListener('change', updateTheme);
     return () => appearance.removeEventListener('change', updateTheme);
   }, [appearanceChoice]);
-  return <AuthGate>{(account) => <WebDashboard account={account} appearanceChoice={appearanceChoice} onAppearanceChange={setAppearanceChoice} />}</AuthGate>;
+  return <AuthGate>{(account) => <WebDashboard account={account} appearanceChoice={appearanceChoice}
+    onAppearanceChange={setAppearanceChoice} onRemoved={() => setRemovedFor(account.userId)}
+    removed={removedFor === account.userId} />}</AuthGate>;
 }
 
-function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
+function WebDashboard({ account, appearanceChoice, onAppearanceChange, removed, onRemoved }: {
+  removed: boolean;
+  onRemoved: () => void;
   account: WorkspaceAccount;
   appearanceChoice: Appearance;
   onAppearanceChange: (value: Appearance) => void;
@@ -564,7 +574,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
         <button type="button" aria-current={screen === 'Income' || screen === 'Investments' ? 'page' : undefined} aria-haspopup="dialog" onClick={() => moreDialog.current?.showModal()}><Icon name="More" />More</button>
       </nav>
       {account.householdId && <button className="expense-fab" type="button" aria-label={screen === 'Income' ? 'Add income' : 'Add expense'} aria-haspopup="dialog" onClick={() => setTransactionKind(screen === 'Income' ? 'income' : 'expense')}>+</button>}
-      <span className={announcement ? 'expense-confirmation' : 'sr-status'} role="status">{announcement}</span>
+      <span className={announcement || removed ? 'expense-confirmation' : 'sr-status'} role="status">{removed ? 'Authenticator removed.' : announcement}</span>
       <dialog ref={signOutDialog} className="glass mobile-dialog" aria-labelledby="signout-title"
         aria-describedby="signout-description" onClose={() => setSignOutError(null)}
         onCancel={event => { if (signingOut) event.preventDefault(); }}>
@@ -578,7 +588,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
             onClick={() => requestSignOut('global')}>{signingOut === 'global' ? 'Signing out…' : 'Confirm sign out'}</button>
         </div>
       </dialog>
-      {enrolling && supabase && <MfaEnrollmentDialog client={supabase} onClose={() => setEnrolling(false)} />}
+      {enrolling && supabase && <MfaEnrollmentDialog client={supabase} onRemoved={onRemoved} onClose={() => setEnrolling(false)} />}
       {editingProfile && <EditProfileDialog account={account} onClose={() => setEditingProfile(false)} />}
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       <dialog ref={transactionDialog} className="glass mobile-dialog more-dialog" aria-labelledby="transaction-choice-title">
