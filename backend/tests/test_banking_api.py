@@ -1,3 +1,5 @@
+import base64
+import json
 from uuid import uuid4
 
 import httpx
@@ -83,14 +85,48 @@ def test_connection_unavailable_to_other_owner(client, monkeypatch):
     assert database.parameters == (connection_id, user_id)
 
 
+def mock_session(user_id, aal):
+    # Used only with a mocked Supabase Auth response.
+    payload = json.dumps({'sub': str(user_id), 'aal': aal}).encode()
+    return 'test.' + base64.urlsafe_b64encode(payload).decode().rstrip('=') + '.test'
+
+
+@pytest.mark.parametrize(('aal', 'factors', 'expected'), [
+    ('aal1', [], 200),
+    ('aal1', [{'status': 'unverified'}], 200),
+    ('aal1', [{'status': 'unverified'}, {'status': 'verified'}], 403),
+    ('aal2', [{'status': 'verified'}], 200),
+    (None, [], 401),
+    ('unknown', [], 401),
+    ('aal1', [None], 503),
+])
+def test_session_assurance(client, monkeypatch, aal, factors, expected):
+    user_id = uuid4()
+    monkeypatch.setenv('SUPABASE_URL', 'http://supabase.test')
+    monkeypatch.setenv('SUPABASE_PUBLISHABLE_KEY', 'test-publishable-key')
+    monkeypatch.setattr(auth.httpx, 'get', lambda *a, **kw: httpx.Response(
+        200, json={'id': str(user_id), 'factors': factors},
+    ))
+    headers = {'Authorization': 'Bearer ' + mock_session(user_id, aal)}
+    if expected == 200:
+        assert require_user(auth.HTTPAuthorizationCredentials(scheme='Bearer', credentials=mock_session(user_id, aal))) == user_id
+        return
+    monkeypatch.setattr(banking_api, 'connect_database', lambda: pytest.fail('Access before MFA'))
+    for path in ['/api/v1/banking/connections', f'/api/v1/banking/simplefin/{uuid4()}/accounts']:
+        response = client.get(path, headers=headers)
+        assert response.status_code == expected
+
+
 def test_sync_uses_verified_identity_and_returns_safe_counts(client, monkeypatch):
     user_id, household_id, connection_id = uuid4(), uuid4(), uuid4()
     monkeypatch.setenv('SUPABASE_URL', 'http://supabase.test')
     monkeypatch.setenv('SUPABASE_PUBLISHABLE_KEY', 'test-publishable-key')
 
+    token = mock_session(user_id, 'aal1')
+
     def verify(url, **kwargs):
         assert url == 'http://supabase.test/auth/v1/user'
-        assert kwargs['headers']['Authorization'] == 'Bearer browser-test-token'
+        assert kwargs['headers']['Authorization'] == f'Bearer {token}'
         return httpx.Response(200, json={'id': str(user_id)})
 
     monkeypatch.setattr(auth.httpx, 'get', verify)
@@ -108,7 +144,7 @@ def test_sync_uses_verified_identity_and_returns_safe_counts(client, monkeypatch
     monkeypatch.setattr(banking_api, 'sync_transactions', perform_sync)
     response = client.post(
         f'/api/v1/banking/connections/{connection_id}/sync',
-        headers={'Authorization': 'Bearer browser-test-token'},
+        headers={'Authorization': f'Bearer {token}'},
         json={'owner_id': str(uuid4())},
     )
     assert response.status_code == 200
