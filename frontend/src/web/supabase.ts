@@ -3,6 +3,9 @@ import { createClient } from '@supabase/supabase-js';
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 
+// Keep enrollment on the development stack until sign-in and data access enforce MFA.
+export const localMfaEnrollment = __DEV__ && /^http:\/\/(localhost|127\.0\.0\.1):54321\/?$/.test(url ?? '');
+
 export const recoveryEnabled = process.env.EXPO_PUBLIC_ENABLE_PASSWORD_RECOVERY === 'true';
 
 // Capture the implicit callback before Supabase removes the fragment. A recovery
