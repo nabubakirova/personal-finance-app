@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(31);
+select plan(54);
 
 -- Share one workspace deliberately: membership alone must not reveal finances.
 create temporary table actors as
@@ -76,9 +76,42 @@ begin
 end;
 $$;
 
+-- Simulate the claims PostgREST sets for a password sign-in.
+set local request.jwt.claims = '{"aal":"aal1"}';
 set local role authenticated;
 select * from pg_temp.check_owner('Avery');
 select * from pg_temp.check_owner('Jordan');
+reset role;
+-- check_owner left Jordan signed in. A pending enrollment must not lock Jordan out.
+insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at)
+select gen_random_uuid(), uid, 'totp', 'unverified', now(), now() from actors where name = 'Jordan';
+set local role authenticated;
+select is((select count(*) from public.accounts), 2::bigint, 'Pending enrollment still permits password access');
+reset role;
+
+update auth.mfa_factors set status = 'verified' where user_id = auth.uid();
+set local role authenticated;
+select is_empty('select id from public.accounts', 'Verified enrollment blocks the earlier password session');
+select is_empty('select id from public.transactions', 'Expenses hidden until MFA');
+select is_empty('select id from public.profiles', 'Profile hidden until MFA');
+select throws_ok(
+  $$insert into public.transactions (household_id, account_id, kind, amount_cents, occurred_on)
+    select home, card, 'expense', 100, current_date from actors where uid = auth.uid()$$,
+  '42501', null, 'Cannot post an expense before MFA');
+select throws_ok(
+  $$select public.create_manual_credit_card(home, 'Test', '1234', 100) from actors where uid = auth.uid()$$,
+  '42501', 'MFA verification required', 'Manual card RPC checks MFA');
+
+-- The second factor restores normal owner permissions, never cross-account access.
+set local request.jwt.claims = '{"aal":"aal2"}';
+select * from pg_temp.check_owner('Jordan');
+select lives_ok(
+  $$select public.create_manual_credit_card(home, 'Test', '1234', 100) from actors where uid = auth.uid()$$,
+  'Manual card RPC works after MFA');
+set local request.jwt.claims = '{"aal":"aal1"}';
+select is_empty('select account_id from public.manual_card_balances', 'Manual balances hidden until MFA');
+set local request.jwt.claims = '{}';
+select is_empty('select id from public.accounts', 'A missing assurance level fails closed');
 reset role;
 set local request.jwt.claim.sub = '';
 set local role anon;
