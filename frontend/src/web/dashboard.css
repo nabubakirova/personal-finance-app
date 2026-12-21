@@ -649,3 +649,5 @@ html[data-theme='day'] .fintech [role='alert'] { color: #A3283E; }
   .hero-metrics { gap: 12px; }
   .hero-metrics > div { min-height: 96px; padding: 16px; }
 }
+
+.mfa-qr { width: min(224px, 100%); aspect-ratio: 1; justify-self: center; background: white; padding: 8px; border-radius: 10px; }

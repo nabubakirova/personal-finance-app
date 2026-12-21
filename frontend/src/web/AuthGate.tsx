@@ -293,7 +293,7 @@ export function AuthGate({ children }: { children: (account: WorkspaceAccount) =
   if (!user) return <AuthForm client={supabase} />;
   const sessionKey = user.id + ':' + (user.last_sign_in_at ?? '');
   return (
-    <SessionGuard key={sessionKey} client={supabase} sessionKey={sessionKey}>
+    <SessionGuard key={user.id} client={supabase} sessionKey={sessionKey}>
       <AccountWorkspace client={supabase} user={user}>{children}</AccountWorkspace>
     </SessionGuard>
   );

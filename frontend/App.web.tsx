@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { MfaEnrollmentDialog } from './src/web/MfaEnrollmentDialog';
+import { localMfaEnrollment, supabase } from './src/web/supabase';
 import { EditProfileDialog } from './src/web/EditProfileDialog';
 import { ChangePasswordDialog } from './src/web/ChangePasswordDialog';
 import { AuthGate } from './src/web/AuthGate';
@@ -331,6 +333,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [popover, setPopover] = useState<'notifications' | 'profile' | 'appearance'>();
+  const [enrolling, setEnrolling] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const signOutDialog = useRef<HTMLDialogElement>(null);
@@ -443,6 +446,9 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
               <h2>{account.displayName}</h2>
               <button className="account-signout" type="button" aria-haspopup="dialog" disabled={!!signingOut}
                 onClick={() => setEditingProfile(true)}>Edit profile</button>
+              {localMfaEnrollment && supabase &&
+                <button className="account-signout" type="button" aria-haspopup="dialog" disabled={!!signingOut}
+                  onClick={() => setEnrolling(true)}>Two-factor authentication</button>}
               {process.env.EXPO_PUBLIC_ENABLE_CHANGE_PASSWORD === 'true' &&
                 <button className="account-signout" type="button" aria-haspopup="dialog" disabled={!!signingOut}
                   onClick={() => setChangingPassword(true)}>Change password</button>}
@@ -572,6 +578,7 @@ function WebDashboard({ account, appearanceChoice, onAppearanceChange }: {
             onClick={() => requestSignOut('global')}>{signingOut === 'global' ? 'Signing out…' : 'Confirm sign out'}</button>
         </div>
       </dialog>
+      {enrolling && supabase && <MfaEnrollmentDialog client={supabase} onClose={() => setEnrolling(false)} />}
       {editingProfile && <EditProfileDialog account={account} onClose={() => setEditingProfile(false)} />}
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       <dialog ref={transactionDialog} className="glass mobile-dialog more-dialog" aria-labelledby="transaction-choice-title">
